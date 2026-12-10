@@ -1,4 +1,6 @@
-﻿namespace someui.CrossPlatformHeaderless;
+﻿using System;
+
+namespace someui.CrossPlatformHeaderless;
 
 public interface INativeHeaderless : IDisposable
 {

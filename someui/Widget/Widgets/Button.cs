@@ -1,7 +1,7 @@
-﻿using SkiaSharp;
+﻿using System;
+using SkiaSharp;
 
 namespace someui;
-
 
 public class Button : Label
 {
@@ -11,29 +11,34 @@ public class Button : Label
 
     private readonly SKColor _borderColor;
     private readonly SKPaint _borderPaint;
+
+    public bool Flat;
     
-    public Button(BaseWidget parent, string text, Action command, string fontFamily = "Inter", int fontSize = 14,
+    public Button(BaseWidget parent, string text, Action? command, string fontFamily = "Inter", int fontSize = 14,
         SKTypeface? typeface = null,
         SKFont? font = null, 
         SKColor? textColor = null, 
         SKColor? backgroundIdleColor = null, 
         SKColor? borderColor = null,
         SKColor? backgroundHoverColor = null, 
-        SKColor? backgroundHeldColor = null) : 
+        SKColor? backgroundHeldColor = null, bool flat = false) : 
         base(parent, text, fontFamily, fontSize, typeface, font, textColor, backgroundIdleColor)
     {
+        Flat = flat;
         _borderColor = borderColor ?? textColor ?? SKColors.White;
         _borderPaint = new SKPaint() { Color = _borderColor, Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true, IsDither = true};
         
-        _backgroundIdleColor = backgroundIdleColor ?? SKColors.Black;
+        _backgroundIdleColor = backgroundIdleColor ?? SKColors.Gray;
         _backgroundHoverColor = backgroundHoverColor ?? _backgroundIdleColor.ColorMix(80f, SKColors.White);
         _backgroundHeldColor = backgroundHeldColor ?? _backgroundIdleColor.ColorMix(80f, SKColors.Black);
         
-        MouseEvents.OnLeftButtonRelease.Add((_, _) => {command(); SetColors();});
-        MouseEvents.OnLeftButtonPress.Add((_, _) => {SetColors();});
-        
-        MouseEvents.OnHoverEnter.Add((_, _) => {SetColors();});
-        MouseEvents.OnHoverExit.Add((_, _) => {SetColors();});
+        MouseEvents.OnLeftButtonRelease += (_, _) => {SetColors();};
+        if (command != null)
+            MouseEvents.OnLeftButtonRelease += (_, _) => { command(); };
+        MouseEvents.OnLeftButtonPress += (_, _) => {SetColors();};
+
+        MouseEvents.OnHoverEnter += (_, _) => { SetColors(); };
+        MouseEvents.OnHoverExit += (_, _) => {SetColors();};
         
         SetColors();
     }
@@ -51,7 +56,19 @@ public class Button : Label
     protected override void DrawSelfBackdrop(SKCanvas ctx)
     {
         var targetRect = new SKRect(0, 0, (float)Math.Round(ActualWidth), (float)Math.Round(ActualHeight));
-        ctx.DrawRoundRect(targetRect, 5f, 5f, BackgroundPaint);
-        ctx.DrawRoundRect(targetRect, 5f, 5f, _borderPaint);
+        targetRect.Top += _borderPaint.StrokeWidth;
+        targetRect.Left += _borderPaint.StrokeWidth;
+        targetRect.Right -= _borderPaint.StrokeWidth;
+        targetRect.Bottom -= _borderPaint.StrokeWidth;
+        if (!Flat)
+        {
+            ctx.DrawRoundRect(targetRect, 5f, 5f, BackgroundPaint);
+            ctx.DrawRoundRect(targetRect, 5f, 5f, _borderPaint);
+            return;
+        }
+        
+        ctx.DrawRect(targetRect, BackgroundPaint);
+        ctx.DrawRect(targetRect, _borderPaint);
+        
     }
 }

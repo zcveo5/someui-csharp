@@ -1,0 +1,654 @@
+using Silk.NET.Maths;
+using Silk.NET.Windowing;
+using SkiaSharp;
+using someui.DrawSurface;
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Numerics;
+using System.Threading;
+using Silk.NET.Input;
+using someui.CrossPlatformHeaderless;
+
+namespace someui;
+using SilkWindow = Silk.NET.Windowing.Window;
+
+public struct WindowCreateResult(Window window, SceneWidget widget)
+{
+    public readonly Window Window = window;
+    public readonly SceneWidget Widget = widget;
+}
+public class Window
+{
+    public INativeHeaderless? NativeHeaderless;
+    
+    public static readonly List<Window> Windows = new();
+    private static int _windowIdx = 0;
+
+    private int _myWindowIdx;
+
+    private bool _isReady = false;
+    public SceneWidget RootWidget
+    {
+        get;
+        set
+        {
+            field = value;
+            Console.WriteLine($"{this}: Set new root to {value}");
+            if (!_isReady) return;
+            Propagate = value.ChildrenPlacementConfig.Propagate;
+            InvalidateFlat();
+            InvalidateScene();
+        }
+    }
+
+    public SKColor BgColor
+    {
+        get;
+        set
+        {
+            field = value;
+            Invalidate();
+        }
+    } = SKColors.White;
+
+    private readonly IWindow _silkWindow;
+    private readonly ISurfaceBridge _surfaceBridge;
+    private List<BaseWidget> _flatRenderList = new();
+
+    private bool _isDrawDirty = true;
+    private bool _isSceneDirty = true;
+    private bool _isFlatDirty = true;
+
+    public bool Debug = false;
+    
+    public float ScalingX;
+    public float ScalingY;
+
+    public SKSurface? Surface => _surfaceBridge.GetSurface();
+    private event Action<float> RealAnimationFrame;
+
+    public event Action<BaseWidget>? FocusWidget;
+    public event Action<float>? AnimationFrame
+    {
+        add
+        {
+            RealAnimationFrame += value;
+            if (_myWindowIdx == 1)
+                _silkWindow.IsEventDriven = false;
+        }
+        remove
+        {
+            RealAnimationFrame -= value;
+            if (_myWindowIdx == 1 && RealAnimationFrame == null)
+                _silkWindow.IsEventDriven = true;
+        }
+    }
+    public event Action<IKeyboard, char>? KeyboardChar;
+    public event Action<IKeyboard, Key>? KeyboardPress;
+
+    public string? Name = null;
+
+    public override string ToString()
+    {
+        if (Name != null)
+            return $"Window({Name})";
+        return $"Window(Idx{_myWindowIdx})";
+    }
+
+    private List<IWindowBehavior> _behaviors = new();
+
+    public void AddBehavior(IWindowBehavior windowBehavior)
+    {
+        _behaviors.Add(windowBehavior);
+        windowBehavior.OnAttach(this);
+    }
+
+    public Window(
+        SceneWidget rootWidget,
+        string title = "SomeUI Window",
+        int width = 600,
+        int height = 400,
+        Func<Window, SKSurfaceProperties, ISurfaceBridge>? surfaceBridge = null,
+        Func<WindowOptions, WindowOptions>? optionsExtend = null,
+        bool headerless = false)
+    {
+        _windowIdx++;
+        _myWindowIdx = _windowIdx;
+        rootWidget.Tags.Add($"RootWidgetWindow{_myWindowIdx}");
+        RootWidget = rootWidget;
+        var props = new SKSurfaceProperties(
+            SKSurfacePropsFlags.None,
+            SKPixelGeometry.RgbVertical);
+
+        Func<Window, SKSurfaceProperties, ISurfaceBridge>? createBridge;
+        if (_myWindowIdx == 1)
+            createBridge = surfaceBridge ?? ((wnd, p) => new OpenGlSurfaceBridge(p));
+        else
+            createBridge = surfaceBridge ?? ((wnd, p) => new RasterSurfaceBridge(p));
+        
+        var windowOptions = WindowOptions.Default;
+        windowOptions.Title = title;
+        windowOptions.Size = new Vector2D<int>(width, height);
+        windowOptions.FramesPerSecond = 0;
+        windowOptions.UpdatesPerSecond = 0;
+        windowOptions.VSync = true;
+        windowOptions.IsEventDriven = _myWindowIdx == 1;
+        
+        if (optionsExtend != null)
+            windowOptions = optionsExtend(windowOptions);
+        
+        Silk.NET.Windowing.Glfw.GlfwWindowing.RegisterPlatform();
+        Silk.NET.Input.Glfw.GlfwInput.RegisterPlatform();
+        try
+        {
+            _silkWindow = SilkWindow.Create(windowOptions);
+            _silkWindow.Initialize();
+        }
+        catch (Exception ex)
+        {
+            var oldFg = Console.ForegroundColor;
+            Console.ForegroundColor = ConsoleColor.Red;
+            Console.WriteLine(ex.ToString());
+            Console.ForegroundColor = oldFg;
+            throw;
+        }
+        _surfaceBridge = createBridge(this, props);
+        var fbSize = _silkWindow.FramebufferSize;
+        var wnSize = _silkWindow.Size;
+        ScalingX = fbSize.X / (float)wnSize.X;
+        ScalingY = fbSize.Y / (float)wnSize.Y;
+        _surfaceBridge.UpdateSurface(fbSize.X, fbSize.Y);
+        
+        _silkWindow.Render += (dt) =>
+        {
+            _isDrawDirty = false;
+            RealAnimationFrame?.Invoke((float)dt);
+            DrawContentWrapper();
+        };
+        
+        _silkWindow.Update += (dt) =>
+        {
+            if (_isFlatDirty)
+            {
+                _isFlatDirty = false;
+                RebuildFlatChildren();
+            }
+            
+            if (_isSceneDirty)
+            {
+                _behaviors.ForEach(b => b.BeforeSceneRebuild(this));
+                _isSceneDirty = false;
+                RootWidget.RebuildScene();
+                _behaviors.ForEach(b => b.OnSceneRebuild(this));
+            }
+            if (!_isDrawDirty && RealAnimationFrame == null) return;
+            _silkWindow.DoRender();
+        };
+
+        _silkWindow.FramebufferResize += vector =>
+        {
+            _surfaceBridge.UpdateSurface(vector.X, vector.Y);
+            Invalidate();
+        };
+        
+        if (headerless)
+            this.EnableFrameless();
+        
+        var input = _silkWindow.CreateInput();
+        foreach (var mouse in input.Mice)
+        {
+            mouse.MouseMove += DispatchMouseHover;
+            mouse.MouseUp += DispatchMouseUp;
+            mouse.MouseDown += DispatchMouseDown;
+            mouse.Scroll += DispatchScroll;
+        }
+
+        foreach (var keyboard in input.Keyboards)
+        {
+            keyboard.KeyDown += (kb, key, _) => KeyboardPress?.Invoke(kb, key);
+            keyboard.KeyChar += (kb, chr) => KeyboardChar?.Invoke(kb, chr);
+        }
+
+        Propagate = RootWidget.ChildrenPlacementConfig.Propagate;
+        
+        Windows.Add(this);
+        _isReady = true;
+    }
+    
+    private void SetSizeForRootWidgetOnResize(Vector2D<int> vector)
+    {
+        RootWidget.SetSize(vector.X, vector.Y);
+        InvalidateScene();
+    }
+
+    public bool Propagate
+    {
+        get => RootWidget.ChildrenPlacementConfig.Propagate;
+        set
+        {
+            RootWidget.ChildrenPlacementConfig.Propagate = value;
+            if (_silkWindow.WindowBorder != WindowBorder.Hidden)
+                _silkWindow.WindowBorder = value ? WindowBorder.Fixed : WindowBorder.Resizable;
+            if (!value)
+            {
+                _silkWindow.Resize += SetSizeForRootWidgetOnResize;
+                RootWidget.SetSize(_silkWindow.Size.X, _silkWindow.Size.Y);
+            }
+            else
+            {
+                _silkWindow.Resize -= SetSizeForRootWidgetOnResize;
+            }
+        }
+    }
+    public static WindowCreateResult MakeWithRootWidget(string title = "SomeUI Window",
+        int width = 600,
+        int height = 400,
+        Func<Window, SKSurfaceProperties, ISurfaceBridge>? surfaceBridge = null,
+        Func<WindowOptions, WindowOptions>? optionsExtend = null,
+        bool headerless = false)
+    {
+        var widget = new SceneWidget(null);
+        var window = new Window(widget, title, width, height, surfaceBridge, optionsExtend, headerless);
+        widget.RealWindow = window;
+        window.Propagate = false;
+        window.Invalidate();
+        return new WindowCreateResult(window, widget);
+    }
+    
+    
+
+    public IWindow GetWindow() => _silkWindow;
+    
+    public void SetSize(int width, int height)
+    {
+        _silkWindow.Size = new Vector2D<int>(width, height);
+    }
+    
+    public void SetPosition(int x, int y)
+    {
+        _silkWindow.Position = new Vector2D<int>(x, y);
+    }
+
+    public float X => _silkWindow.Position.X;
+    public float Y => _silkWindow.Position.Y;
+    
+    public float Width => _silkWindow.Size.X;
+    public float Height => _silkWindow.Size.Y;
+
+    public void Hide() => _silkWindow.IsVisible = false;
+    public void Show() => _silkWindow.IsVisible = true;
+
+    public bool IsVisible => _silkWindow.IsVisible;
+
+    private void RebuildFlatChildren()
+    {
+        _behaviors.ForEach(b => b.BeforeFlatChange(this));
+        var nextList = new List<BaseWidget>();
+        nextList.Add(RootWidget);
+        CollectRecursive(RootWidget, nextList);
+        nextList.Sort((a, b) => a.ZIndex.CompareTo(b.ZIndex));
+        
+        _flatRenderList = nextList;
+        _behaviors.ForEach(b => b.OnFlatChange(this));
+    }
+
+    private void CollectRecursive(BaseWidget parent, List<BaseWidget> list)
+    {
+        foreach (var child in parent.Children)
+        {
+            if (!child.Enabled || !child.Alive) continue;
+            list.Add(child);
+            if (child.Children.Count > 0)
+            {
+                CollectRecursive(child, list);
+            }
+        }
+    }
+
+    public static void WakeLoop()
+    {
+        Windows[0].GetWindow().ContinueEvents();
+    }
+
+    private Dictionary<int, (Action, DateTime)> _deadlines = new();
+    private int _deadlineId = 0;
+    private Lock _deadlineLock = new();
+
+    public void CallAt(Action action, DateTime deadline)
+    {
+        _deadlineLock.Enter();
+        _deadlines[_deadlineId] = (action, deadline);
+        _deadlineId++;
+        WakeLoop();
+        _deadlineLock.Exit();
+    }
+
+    public void CallAfter(Action action, float afterSec) =>
+        CallAt(action, DateTime.Now.AddSeconds(afterSec));
+
+    public void CallSoon(Action action) =>
+        CallAt(action, DateTime.MinValue);
+    
+    public void Invalidate() {
+        if (_isDrawDirty) return;
+        _isDrawDirty = true;
+        //Console.WriteLine($"{this}: Invalidate");
+        WakeLoop();
+    }
+
+    public void InvalidateScene()
+    {
+        _isSceneDirty = true; 
+        Invalidate();
+        WakeLoop();
+    }
+    
+    public void InvalidateFlat() {
+        _isFlatDirty = true; 
+        Invalidate();
+        WakeLoop();
+    }
+
+    private DateTime _lastTime = DateTime.UtcNow;
+    private List<double> _fpsAvr = new();
+
+    private void DrawContentWrapper()
+    {
+        if (_surfaceBridge.IsEachFrameCall())
+            _surfaceBridge.Frame(DrawContent);
+        else
+        {
+            var surface = _surfaceBridge.GetSurface();
+            if (surface == null) return;
+            DrawContent(surface);
+        }
+    }
+
+    public event Action<SKCanvas>? Render;
+    
+    private void DrawContent(SKSurface ctx)
+    {
+        if (!_silkWindow.IsVisible) return;
+
+        //Console.WriteLine($"{this}: Redraw");
+        
+        var sTime = DateTime.UtcNow;
+        
+        var canvas = ctx.Canvas;
+        
+        canvas.Clear(BgColor);
+        canvas.Save();
+        canvas.Scale(ScalingX, ScalingY);
+        BaseWidget? toDebug = null;
+        var c = 0;
+        foreach (var child in _flatRenderList)
+        {
+            c++;
+            if (child.Draw(canvas, ctx))
+                toDebug = child;
+        }
+        
+        var eTime = DateTime.UtcNow;
+        var between = (eTime - _lastTime).TotalSeconds;
+
+        if (_fpsAvr.Count > 64)
+            _fpsAvr.RemoveAt(0);
+                
+        _fpsAvr.Add(between);
+
+        if (Debug)
+        {
+            canvas.DrawText($"Wnd {_myWindowIdx} Root size: {RootWidget.ActualWidth}x{RootWidget.ActualHeight} ft {(eTime - sTime).Milliseconds}ms fps {1 / (_fpsAvr.Sum() / _fpsAvr.Count)}", 10, 10, SKTextAlign.Left, WidgetStatic.DebugFont, WidgetStatic.RedDebugPaint);
+            canvas.DrawText($"IsEventDriven: {_silkWindow.IsEventDriven} AnimationsEvent: {RealAnimationFrame}", 10, 22, WidgetStatic.DebugFont, WidgetStatic.RedDebugPaint);
+            canvas.DrawText($"Drawn {c}/{_flatRenderList.Count} delta {between}", 10, 34, WidgetStatic.DebugFont, WidgetStatic.RedDebugPaint);
+        }
+
+        if (toDebug != null)
+        {
+            toDebug.DrawDebug(canvas);
+        }
+        
+        Render?.Invoke(canvas);
+        
+        canvas.RestoreToCount(0);
+        canvas.Flush();
+        _surfaceBridge.Flush(this);
+        
+        _lastTime = DateTime.UtcNow;
+    }
+
+    private static Thread _wakeThread = new Thread(WakeThreadFunc) {IsBackground = true};
+    private static readonly Lock TimeoutLock = new ();
+
+    private static DateTime? SafeWakeAt {
+        get
+        {
+            lock (TimeoutLock)
+                return field;
+        }
+        set
+        {
+            lock (TimeoutLock)
+                field = value;
+        }
+    }
+
+
+    private static void WaitExpression(Func<bool> expr)
+    {
+        while (!expr())
+        {
+            Thread.Sleep(200);
+            if (Windows[0].GetWindow().IsClosing)
+                throw new Exception();
+        }
+    }
+
+    private static void WakeThreadFunc()
+    {
+        while (!Windows[0].GetWindow().IsClosing)
+        {
+            try {
+                WaitExpression(() => SafeWakeAt == null);
+            } catch { return; }
+            
+            try {
+                WaitExpression(() => SafeWakeAt < DateTime.Now);
+            } catch { return; }
+            
+            SafeWakeAt = null;
+            WakeLoop();
+        }
+    }
+
+    private bool RunOnce()
+    {
+        _silkWindow.DoEvents();
+        if (_silkWindow.IsClosing)
+        {
+            _silkWindow.Reset();
+            return true;
+        }
+
+        _silkWindow.DoUpdate();
+        return false;
+    }
+
+    public void Run()
+    {
+        if (_myWindowIdx != 1)
+        {
+            Windows[1].Run();
+            return;
+        }
+        
+        _wakeThread.Start();
+        
+        var toRemove = new List<Window>();
+        DateTime? nearestDeadline = null;
+        var toRemoveDeadlines = new List<int>();
+        _silkWindow.Run(() =>
+        {
+            toRemove.Clear();
+            foreach (var wnd in Windows)
+            {
+                if (wnd.RunOnce()) {toRemove.Add(wnd);}
+            }
+
+            foreach (var wnd in toRemove)
+            {
+                Windows.Remove(wnd);
+            }
+
+            foreach (var did in new List<int>(_deadlines.Keys))
+            {
+                var (action, deadline) = _deadlines[did];
+                if (deadline <= DateTime.Now)
+                {
+                    action();
+                    toRemoveDeadlines.Add(did);
+                }
+                else
+                {
+                    if (nearestDeadline == null)
+                        nearestDeadline = deadline;
+                    else
+                    {
+                        nearestDeadline = nearestDeadline < deadline ? nearestDeadline : deadline;;
+                    }
+                }
+                SafeWakeAt = nearestDeadline;
+            }
+
+            foreach (var val in toRemoveDeadlines)
+            {
+                _deadlines.Remove(val);
+            }
+            toRemoveDeadlines.Clear();
+        });
+        
+        _silkWindow.Reset();
+        _wakeThread.Interrupt();
+    }
+    
+    private void DispatchMouseHover(IMouse mouse, Vector2 position)
+    {
+        var x = (int)position.X;
+        var y = (int)position.Y;
+        
+        if (x == _lastMouseX && y == _lastMouseY)
+            return;
+
+        _lastMouseX = x;
+        _lastMouseY = y;
+
+        var taken = false;
+        
+        foreach (var child in Enumerable.Reverse(_flatRenderList))
+        {
+            if (!child.Enabled || !child.Hoverable) continue;
+            if (child.Hittest(x, y))
+            {
+                if (taken) continue;
+                if (!child.HoveredNow)
+                {
+                    child.HoveredNow = true;
+                    child.MouseEvents.OnHoverEnter?.Invoke(x, y);
+                }
+                
+                child.MouseEvents.OnHover?.Invoke(x, y); 
+                taken = true;
+            }
+
+            else if (child.HoveredNow)
+            {
+                child.HoveredNow = false;
+                child.MouseEvents.OnHoverExit?.Invoke(x, y);
+            }
+        }
+
+        if (DebugLogger.EnabledHover)
+            Invalidate();
+    }
+
+    private int _lastMouseX = 0;
+    private int _lastMouseY = 0;
+
+    public int CursorX => _lastMouseX;
+    public int CursorY => _lastMouseY;
+    
+    private void DispatchMouseDown(IMouse mouse, MouseButton btn)
+    {
+        var x = (int)mouse.Position.X;
+        var y = (int)mouse.Position.Y;
+
+        foreach (var child in Enumerable.Reverse(_flatRenderList))
+        {
+            if (!child.Enabled || !child.Clickable) continue;
+            if (!child.Hittest(x, y)) continue;
+
+            if (!child.HeldNow)
+                child.HeldNow = true;
+
+            switch (btn)
+            {
+                case MouseButton.Left:
+                    FocusWidget?.Invoke(child);
+                    child.MouseEvents.OnLeftButtonPress?.Invoke(x, y);
+                    return;
+                case MouseButton.Right:
+                    FocusWidget?.Invoke(child);
+                    child.MouseEvents.OnRightButtonPress?.Invoke(x, y);
+                    return;
+            }
+        }
+
+        WakeLoop();
+    }
+
+    private void DispatchMouseUp(IMouse mouse, MouseButton btn)
+    {
+        var x = mouse.Position.X;
+        var y = mouse.Position.Y;
+
+        foreach (var child in Enumerable.Reverse(_flatRenderList))
+        {
+            if (!child.Enabled || !child.Clickable) continue;
+            if (!child.Hittest(x, y)) continue;
+
+            if (child.HeldNow)
+                child.HeldNow = false;
+
+            switch (btn)
+            {
+                case MouseButton.Left:
+                    child.MouseEvents.OnLeftButtonRelease?.Invoke(x, y);
+                    return;
+                case MouseButton.Right:
+                    child.MouseEvents.OnRightButtonRelease?.Invoke(x, y);
+                    return;
+            }
+        }
+
+        WakeLoop();
+    }
+    
+    private void DispatchScroll(IMouse mouse, ScrollWheel wheel)
+    {
+        var x = mouse.Position.X;
+        var y = mouse.Position.Y;
+
+        foreach (var child in Enumerable.Reverse(_flatRenderList))
+        {
+            var ht = child.Hittest(x, y);
+            
+            if (!child.Enabled || !child.Scrollable) continue;
+            if (!ht) continue;
+            
+            child.MouseEvents.OnScroll.Invoke(wheel.X * 10, wheel.Y * 10); // из-за *0.1f в коде глфв
+        }
+
+        WakeLoop();
+    }
+}

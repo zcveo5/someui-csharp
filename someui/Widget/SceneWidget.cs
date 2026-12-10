@@ -1,12 +1,17 @@
-﻿using SkiaSharp;
+﻿using System;
+using System.Collections.Generic;
+using System.Linq;
+using SkiaSharp;
 
 namespace someui;
 
-public enum PlacementType
+public enum PlacementType : int
 {
     Fixed = 0,
     Auto = 1,
-    Relative = 2
+    Relative = 2,
+    FromRequired = 3,
+    Disabled = 4,
 }
 
 public struct PlacementValue(PlacementType type, float value = 0)
@@ -26,13 +31,31 @@ public struct PlacementValue(PlacementType type, float value = 0)
         => new(PlacementType.Relative, value);
 }
 
-public struct PlacementConfig
+public struct PlacementConfig(PlacementValue x, PlacementValue y, PlacementValue width, PlacementValue height)
 {
-    public PlacementValue X;
-    public PlacementValue Y;
-    public PlacementValue Width;
-    public PlacementValue Height;
+    public PlacementValue X = x;
+    public PlacementValue Y = y;
+    public PlacementValue Width = width;
+    public PlacementValue Height = height;
+
+    public static PlacementConfig Relative(float x, float y, float width, float height) => new PlacementConfig(
+        PlacementValue.Relative(x), 
+        PlacementValue.Relative(y), 
+        PlacementValue.Relative(width),
+        PlacementValue.Relative(height));
+
+    public static PlacementConfig FullParent => Relative(0f, 0f, 1f, 1f);
+    public static PlacementConfig HalfParentWidth => Relative(0f, 0f, 0.5f, 1f);
     
+    public static PlacementConfig HalfParentWidth1(float x = 0f) => Relative(x, 0f, 1 - x, 1f);
+    
+    public static PlacementConfig HalfParentHeight(float y = 0f, float x = 0f) => Relative(x, y, 1f, 0.5f);
+
+    public static PlacementConfig Fast => new PlacementConfig(
+        PlacementValue.Auto(), 
+        PlacementValue.Auto(),
+        PlacementValue.Auto(), 
+        PlacementValue.Auto());
     public override string ToString() => $"{GetType()}(x={X} y={Y} width={Width} height={Height})";
 }
 
@@ -83,15 +106,28 @@ public struct ChildrenPlacementConfig()
 //     public float X1 = x1;
 //     public float Y1 = y1;
 // }
-
+  
 public class SceneWidget : BaseWidget
 {
-    public SceneWidget(BaseWidget? parent) : base(parent)
+    public int SceneOrder
     {
-        if (RealWindow != null)
+        get;
+        set
         {
-            OnResize.Add(RealWindow.InvalidateScene);
+            field = value;
+            RealWindow?.InvalidateScene();
         }
+    } = 0;
+    
+    public SceneWidget(BaseWidget? parent, Window? realWindow = null) : base(parent, realWindow)
+    {
+        if (RealWindow == null) return;
+        OnResize += () =>
+        {
+            RealWindow?.InvalidateScene();
+        };
+        OnRepos += () => RealWindow?.InvalidateScene();
+        RealWindow.InvalidateScene();
     }
     
     public PlacementConfig PlacementConfig = new()
@@ -106,7 +142,7 @@ public class SceneWidget : BaseWidget
     {
         ChildDirection = Direction.Column,
         Gap = 2f,
-        Margins = new Margins() { Left = 2f, Top = 2f}
+        Margins = new Margins() {  }
     };
     public IEnumerable<SceneWidget> SceneChildren
         => Children.Cast<SceneWidget>();
@@ -120,18 +156,17 @@ public class SceneWidget : BaseWidget
     protected override bool CanAddChild(BaseWidget child)
         => child is SceneWidget;
 
-    private (float, float, float, float, float) ResolvePlace(SceneWidget child, float auto)
+    public virtual (float?, float?, float, float, float) ResolvePlace(SceneWidget child, float auto)
     {
         var childrenConfig = ChildrenPlacementConfig;
-        
         var availableWidth = ActualWidth - childrenConfig.Margins.Left - childrenConfig.Margins.Right;
         var availableHeight = ActualHeight - childrenConfig.Margins.Top - childrenConfig.Margins.Bottom;
         
         var placement = child.PlacementConfig;
-        float x = 0;
-        float y = 0;
-        float width = 0;
-        float height = 0;
+        float? x = null;
+        float? y = null;
+        float width;
+        float height;
 
         switch (placement.Width.Type)
         {
@@ -153,14 +188,14 @@ public class SceneWidget : BaseWidget
                 height = placement.Height.Value;
                 break;
             case PlacementType.Relative:
-                height = availableHeight * placement.Height.Value;
+                height = availableHeight * placement.Height.Value - auto;
                 break;
             case PlacementType.Auto:
             default:
                 height = child.RequiredHeight;
                 break;
         }
-
+        
         switch (placement.X.Type)
         {
             case PlacementType.Fixed:
@@ -168,6 +203,12 @@ public class SceneWidget : BaseWidget
                 break;
             case PlacementType.Relative:
                 x = availableWidth * placement.X.Value;
+                break;
+            case PlacementType.FromRequired:
+                x = child.RequiredX;
+                break;
+            case PlacementType.Disabled:
+                x = null;
                 break;
             case PlacementType.Auto:
             default:
@@ -181,7 +222,7 @@ public class SceneWidget : BaseWidget
                 break;
             }
         }
-
+        
         x += childrenConfig.Margins.Left;
         
         switch (placement.Y.Type)
@@ -191,6 +232,12 @@ public class SceneWidget : BaseWidget
                 break;
             case PlacementType.Relative:
                 y = availableHeight * placement.Y.Value;
+                break;
+            case PlacementType.FromRequired:
+                y = child.RequiredY;
+                break;
+            case PlacementType.Disabled:
+                y = null;
                 break;
             case PlacementType.Auto:
             default:
@@ -214,13 +261,16 @@ public class SceneWidget : BaseWidget
     {
         float childrenTotalWidth = 0;
         float childrenTotalHeight = 0;
+
+        //Console.WriteLine($"{this} Measure!");
         
         foreach (var child in SceneChildren)
         {
+            if (!child.Enabled) continue;            
             if (ChildrenPlacementConfig.Propagate)
-            {
                 child.Measure();
-            }
+            
+            //Console.WriteLine($"    {child} - {child.RequiredWidth}x{child.RequiredHeight}");
             
             if (ChildrenPlacementConfig.ChildDirection == Direction.Column)
             {
@@ -233,31 +283,68 @@ public class SceneWidget : BaseWidget
                 childrenTotalHeight = Math.Max(childrenTotalHeight, child.RequiredHeight);
             }
         }
-        
-        if (ChildrenPlacementConfig.Propagate && Children.Count > 0)
+
+
+
+        if (!ChildrenPlacementConfig.Propagate || Children.Count <= 0)
         {
-            RequiredWidth = childrenTotalWidth + ChildrenPlacementConfig.Margins.Left + ChildrenPlacementConfig.Margins.Right;
-            RequiredHeight = childrenTotalHeight + ChildrenPlacementConfig.Margins.Top + ChildrenPlacementConfig.Margins.Bottom;   
+            //Console.WriteLine($"End measure: {RequiredWidth}x{RequiredHeight}");   
+            return;
         }
+        //Console.WriteLine($"End measure: {childrenTotalWidth}x{childrenTotalHeight}");
+        RequiredWidth = childrenTotalWidth + ChildrenPlacementConfig.Margins.Left +
+                        ChildrenPlacementConfig.Margins.Right;
+        RequiredHeight = childrenTotalHeight + ChildrenPlacementConfig.Margins.Top +
+                         ChildrenPlacementConfig.Margins.Bottom;
     }
     
-    protected void RebuildScene()
+    public virtual void RebuildScene(int level = 0)
     {
         if (ChildrenPlacementConfig.Propagate)
         {
             Measure();
+            if (Parent == null)
+            {
+                SetActualSizes(ActualX, ActualY, RequiredWidth, RequiredHeight);
+                RealWindow?.SetSize((int)RequiredWidth, (int)RequiredHeight);
+            }
+                
+        }
+        else
+        {
+            if (Parent == null)
+                SetActualSizes(ActualX, ActualY, RequiredWidth, RequiredHeight);
         }
 
         float auto = 0;
         
-        foreach (var child in SceneChildren)
+        //if (level == 0) Console.WriteLine("RBLD");
+        
+        foreach (var child in SceneChildren.OrderBy(wdg => wdg.SceneOrder))
         {
-            var tuple = ResolvePlace(child, auto);
-            auto = tuple.Item5;
+            if (child.ChildrenPlacementConfig.Propagate)
+                child.Measure();
             
-            child.SetActualSizes(tuple.Item1, tuple.Item2, tuple.Item3, tuple.Item4);
+            var (nx, ny, nw, nh, nAuto) = ResolvePlace(child, auto);
+            auto = nAuto;
             
-            child.RebuildScene();
+            child.SetActualSizes(nx ?? child.ActualX, ny ?? child.ActualY, nw, nh);
+            
+            //Console.WriteLine(new string(' ', level * 4) + $"{child.Name}: {child.ActualX} {child.ActualY} {child.ActualWidth}x{child.ActualHeight}");
+            
+            child.RebuildScene(level + 1);
         }
+        RealWindow?.Invalidate();
+    }
+
+    public override void Destroy()
+    {
+        base.Destroy();
+        RealWindow?.InvalidateScene();
+    }
+
+    public override string? GetDebugString()
+    {
+        return base.GetDebugString() ?? "" + $"Scene ord: {SceneOrder}\n";
     }
 }

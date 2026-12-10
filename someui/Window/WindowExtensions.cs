@@ -7,11 +7,12 @@ public static class WindowExtensions
 {
     public static void EnableFrameless(this Window window)
     {
-        if (!OperatingSystem.IsWindows()) return;
         if (window.NativeHeaderless != null) return;
-        
+
+#if WINDOWS
         var bridge = new Win32Headerless(window.SilkWindow, null);
-        window.NativeHeaderless = bridge;
+        window.NativeHeaderless = bridge;  
+#endif
     }
 
     public static void SetMaximizeButton(this Window window, BaseWidget? wdg = null) => 
@@ -19,4 +20,6 @@ public static class WindowExtensions
     
     public static void SetHeaderWidget(this Window window, BaseWidget? wdg = null) => 
         window.NativeHeaderless?.SetHeaderWidget(wdg);
+    
+    
 }
