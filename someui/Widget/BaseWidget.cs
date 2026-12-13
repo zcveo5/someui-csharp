@@ -1,6 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Linq;
+using System.Numerics;
 using SkiaSharp;
 
 namespace someui;
@@ -26,17 +28,29 @@ internal static class WidgetStatic
 public struct MouseEvents
 {
     
-    public Action<float, float> OnLeftButtonPress;
-    public Action<float, float> OnLeftButtonRelease;
+    public Action<float, float>? OnLeftButtonPress;
+    public Action<float, float>? OnLeftButtonRelease;
     
-    public Action<float, float> OnRightButtonPress;
-    public Action<float, float> OnRightButtonRelease;
+    public Action<float, float>? OnRightButtonPress;
+    public Action<float, float>? OnRightButtonRelease;
     
-    public Action<float, float> OnHoverEnter;
-    public Action<float, float> OnHover;
-    public Action<float, float> OnHoverExit;
+    public Action<float, float>? OnHoverEnter;
+    public Action<float, float>? OnHover;
+    public Action<float, float>? OnHoverExit;
     
-    public Action<float, float> OnScroll;
+    public Action<float, float>? OnScroll;
+
+    public void Reset()
+    {
+        OnLeftButtonPress = null;
+        OnLeftButtonRelease = null;
+        OnRightButtonPress = null;
+        OnRightButtonRelease = null;
+        OnHoverEnter = null;
+        OnHover = null;
+        OnHoverExit = null;
+        OnScroll = null;
+    }
 }
 
 public struct ScrollOffset(float x = 0, float y = 0)
@@ -50,24 +64,22 @@ public struct ScrollOffset(float x = 0, float y = 0)
      }
  }
 
-public class BaseWidget 
+public class BaseWidget : IDisposable
 {
     public bool ClipSelf = true;
-    public bool Debug = false;
-
     public bool Clickable = true;
     public bool Hoverable = true;
     public bool Scrollable = false;
 
-    public bool HoveredNow = false;
+    public bool HoveredNow;
     public bool HeldNow = false;
     
-    public ScrollOffset ChildrenScrollOffset;
+    private ScrollOffset _childrenScrollOffset;
 
-    public List<string> Tags = new();
+    public List<string> Tags = [];
     
     public readonly int Id = WidgetStatic.GetId();
-    public string Name = "";
+    public string Name;
     public BaseWidget? Parent { get; private set; }
     public BaseWidget Window { get; private set; }
     public Window? RealWindow;
@@ -93,7 +105,12 @@ public class BaseWidget
     public event Action? OnRepos;
     public event Action? OnActualSet;
 
-    public MouseEvents MouseEvents = new();
+    public Func<Vector2> CurrentSizeHint;
+
+    public float HintWidth => CurrentSizeHint().X;
+    public float HintHeight => CurrentSizeHint().Y;
+
+    public MouseEvents MouseEvents;
 
     public int ZIndex
     {
@@ -108,10 +125,13 @@ public class BaseWidget
         }
     } = 0;
 
-    public SKRect? AbsoluteClipRect
+    private SKRect? _absoluteClipRect;
+
+    public SKRect AbsoluteClipRect
     {
-        get;
-        protected set; }
+        get => _absoluteClipRect ?? SKRect.Empty;
+        private set => _absoluteClipRect = value;
+    }
 
     public bool Enabled
     {
@@ -122,6 +142,17 @@ public class BaseWidget
             RealWindow?.InvalidateFlat();
         }
     } = true;
+
+    public bool RealEnabled()
+    {
+        var node = this;
+        while (node != null && node.Enabled)
+        {
+            node = node.Parent;
+        }
+
+        return node?.Enabled ?? true;
+    }
 
     private List<WidgetBehavior> _behaviors = new();
 
@@ -143,11 +174,13 @@ public class BaseWidget
     public BaseWidget(BaseWidget? parent, Window? realWindow = null)
     {
         Real = this;
-        Name = $"{GetType()}";
+        Name = $"{GetType().Name}";
 
-        ChildrenScrollOffset = new ScrollOffset();
+        _childrenScrollOffset = new ScrollOffset();
 
         parent = parent?.Real;
+
+        CurrentSizeHint = () => new Vector2(RequiredWidth, RequiredHeight);
         
         Parent = parent;
         Window = parent == null ? this : parent.Window;
@@ -167,12 +200,12 @@ public class BaseWidget
 
         MouseEvents.OnScroll += (dx, dy) =>
         {
-            var predictX = ChildrenScrollOffset.X + dx;
-            var predictY = ChildrenScrollOffset.Y + dy;
+            var predictX = _childrenScrollOffset.X + dx;
+            var predictY = _childrenScrollOffset.Y + dy;
             predictX = Math.Clamp(predictX, Math.Min(0, (-_peakX1Child?.ActualX1 ?? 0) + ActualWidth), 0);
             predictY = Math.Clamp(predictY, Math.Min(0, (-_peakY1Child?.ActualY1 ?? 0) + ActualHeight), 0);
-            ChildrenScrollOffset.X = predictX;
-            ChildrenScrollOffset.Y = predictY;
+            _childrenScrollOffset.X = predictX;
+            _childrenScrollOffset.Y = predictY; 
             RealWindow?.Invalidate();
             foreach (var child in Children)
             {
@@ -206,7 +239,7 @@ public class BaseWidget
         oldWindow?.InvalidateFlat();
         oldWindow?.InvalidateScene();
         RealWindow?.InvalidateFlat();
-        RealWindow?.InvalidateScene();
+        (this as SceneWidget)?.InvalidateScene();
     }
 
     private void ResolveParents()
@@ -219,12 +252,6 @@ public class BaseWidget
     public int PeakZ()
     {
         return Children.Count == 0 ? ZIndex : Math.Max(ZIndex, Children.Max(w => w.PeakZ()));
-    }
-
-    public void SetZ(int newZIndex)
-    {
-        ZIndex = newZIndex;
-        RealWindow?.InvalidateFlat();
     }
 
     public override string ToString()
@@ -256,21 +283,17 @@ public class BaseWidget
 
     private void RebuildGlobal()
     {
-        if (Parent == null) return;
-        
-        ActualGlobalX = Parent.ActualGlobalX + ActualX + ScrolledX;
-        ActualGlobalY = Parent.ActualGlobalY + ActualY + ScrolledY;
-        
-        var localClip = new SKRect(0, 0, ActualWidth, ActualHeight);
+        ActualGlobalX = (Parent?.ActualGlobalX ?? 0) + ActualX + ScrolledX;
+        ActualGlobalY = (Parent?.ActualGlobalY ?? 0) + ActualY + ScrolledY;
         
         var globalClip = new SKRect(
-            ActualGlobalX + localClip.Left,
-            ActualGlobalY + localClip.Top,
-            ActualGlobalX + localClip.Right,
-            ActualGlobalY + localClip.Bottom
+            ActualGlobalX,
+            ActualGlobalY,
+            ActualGlobalX + ActualWidth,
+            ActualGlobalY + ActualHeight
         );
         
-        if (Parent?.AbsoluteClipRect is SKRect parentClip)
+        if (Parent?.AbsoluteClipRect is { } parentClip)
         {
             var clipped = SKRect.Intersect(parentClip, globalClip);
             AbsoluteClipRect = clipped;
@@ -283,11 +306,19 @@ public class BaseWidget
 
     public bool Alive { get; private set; } = true;
 
-    public virtual void Destroy()
+    public event Action? OnDispose;
+    
+    public virtual void Dispose()
     {
         Alive = false;
         Parent?.RemoveChild(this);
         RealWindow?.InvalidateFlat();
+        OnDispose?.Invoke();
+        OnDispose = null;
+        OnActualSet = null;
+        OnRepos = null;
+        OnResize = null;
+        MouseEvents.Reset();
     }
     
     protected virtual bool CanAddChild(BaseWidget child)
@@ -334,13 +365,16 @@ public class BaseWidget
                 curX1 = x1;
                 curX1W = child;
             }
-            if (y1 < curY1) return;
+            if (y1 < curY1) continue;
             curY1 = y1;
             curY1W = child;
         }
 
         _peakX1Child = curX1W;
         _peakY1Child = curY1W;
+        
+        // В конце AddChild и RemoveChild в BaseWidget:
+        (this as SceneWidget)?.InvalidateScene();
     }
     
     public void RemoveChild(BaseWidget widget)
@@ -352,6 +386,9 @@ public class BaseWidget
         }
         _children.Remove(widget);
         RealWindow?.InvalidateFlat();
+        
+        // В конце AddChild и RemoveChild в BaseWidget:
+        (this as SceneWidget)?.InvalidateScene();
     }
 
     public void SetSize(float width, float height)
@@ -368,7 +405,7 @@ public class BaseWidget
         OnRepos?.Invoke();
     }
 
-    public virtual bool Hittest(float x, float y) // или bool Hittest(float x, float y)
+    public virtual bool Hittest(float x, float y)
     {
         foreach (var b in _behaviors)
         {
@@ -376,13 +413,13 @@ public class BaseWidget
             if (bhv != null)
                 return bhv.Value;
         }
-        return _parentIntersect.Contains(x, y);
+        return AbsoluteClipRect.Contains(x, y);
     }
 
     public Func<SKRect>? DrawRectOverride;
 
-    public float ScrolledX => Parent?.ChildrenScrollOffset.X ?? 0;
-    public float ScrolledY => Parent?.ChildrenScrollOffset.Y ?? 0;
+    public float ScrolledX => Parent?._childrenScrollOffset.X ?? 0;
+    public float ScrolledY => Parent?._childrenScrollOffset.Y ?? 0;
 
     public virtual SKRect DrawRect() =>
         DrawRectOverride?.Invoke() ?? new SKRect(
@@ -392,32 +429,13 @@ public class BaseWidget
             ActualGlobalY + ActualHeight
         );
 
-    private SKRect _parentIntersect = new();
-
-    public SKRect ClickableZone => _parentIntersect;
-
     public bool Draw(SKCanvas canvas, SKSurface surface)
     {
         var drawRect = DrawRect();
         canvas.Save();
-        SKRect? effectiveClip = (AbsoluteClipRect, Parent?.AbsoluteClipRect) switch
-        {
-            ({ } selfClip, { } parentClip) => SKRect.Intersect(selfClip, parentClip),
-            ({ } selfClip, null)          => selfClip,
-            (null, { } parentClip)         => parentClip,
-            (null, null)                   => null
-        };
-
-// Для hit-test: если клип задан, ограничиваем им; если нет — используем границы узла
-        _parentIntersect = effectiveClip ?? SKRect.Empty;
-
-        if (_parentIntersect.IsEmpty) return false;
-
-// Для рендера: ClipSelf управляет только вызовом ClipRect
-        if (ClipSelf && effectiveClip is { IsEmpty: false } clipToApply)
-        {
-            canvas.ClipRect(clipToApply);
-        }   
+        if (AbsoluteClipRect.IsEmpty) return false;
+        if (ClipSelf)
+            canvas.ClipRect(AbsoluteClipRect);
         canvas.Translate(drawRect.Left, drawRect.Top);
         DrawContent(canvas, surface);
         canvas.Restore();
@@ -436,14 +454,14 @@ public class BaseWidget
     public void DrawDebug(SKCanvas canvas)
     {
         var curY = 1;
-        canvas.DrawRect(_parentIntersect, WidgetStatic.HalfGreenDebugPaint);
+        canvas.DrawRect(AbsoluteClipRect, WidgetStatic.HalfGreenDebugPaint);
         canvas.DrawRect(new SKRect(0, 0, 500, 36), WidgetStatic.RedDebugPaint);
         canvas.DrawText($"WID: {Id} NAME: {Name}", 0, curY * 12, WidgetStatic.DebugFont, WidgetStatic.WhiteDebugPaint);
         curY++;
         if (Scrollable)
         {
             canvas.DrawText(
-                $"[SclCnt] ScrollX {ChildrenScrollOffset.X} Y {ChildrenScrollOffset.Y} PeakY1Id: {_peakY1Child?.Id} Cord: {_peakY1Child?.ActualY1}",
+                $"[SclCnt] ScrollX {_childrenScrollOffset.X} Y {_childrenScrollOffset.Y} PeakY1Id: {_peakY1Child?.Id} Cord: {_peakY1Child?.ActualY1}",
                 0, curY * 12, WidgetStatic.DebugFont, WidgetStatic.WhiteDebugPaint);
             curY++;
         }
@@ -451,9 +469,9 @@ public class BaseWidget
         if (Parent?.Scrollable ?? false)
         {
             canvas.DrawText(
-                $"[SclChd] Y1: {ActualY1} Y {ActualY} H {ActualHeight}  InT: {_parentIntersect}",
+                $"[SclChd] Y1: {ActualY1} Y {ActualY} H {ActualHeight}  InT: {AbsoluteClipRect}",
                 0, curY * 12, WidgetStatic.DebugFont, WidgetStatic.WhiteDebugPaint);
-            curY++;
+            // curY++;
         }
     }
     

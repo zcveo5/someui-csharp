@@ -53,7 +53,6 @@ public class Window
     } = SKColors.White;
 
     private readonly IWindow _silkWindow;
-    private readonly ISurfaceBridge _surfaceBridge;
     private List<BaseWidget> _flatRenderList = new();
 
     private bool _isDrawDirty = true;
@@ -65,7 +64,9 @@ public class Window
     public float ScalingX;
     public float ScalingY;
 
-    public SKSurface? Surface => _surfaceBridge.GetSurface();
+    public SKSurface? Surface => SurfaceBridge.GetSurface();
+    public ISurfaceBridge SurfaceBridge { get; }
+
     private event Action<float> RealAnimationFrame;
 
     public event Action<BaseWidget>? FocusWidget;
@@ -153,12 +154,12 @@ public class Window
             Console.ForegroundColor = oldFg;
             throw;
         }
-        _surfaceBridge = createBridge(this, props);
+        SurfaceBridge = createBridge(this, props);
         var fbSize = _silkWindow.FramebufferSize;
         var wnSize = _silkWindow.Size;
         ScalingX = fbSize.X / (float)wnSize.X;
         ScalingY = fbSize.Y / (float)wnSize.Y;
-        _surfaceBridge.UpdateSurface(fbSize.X, fbSize.Y);
+        SurfaceBridge.UpdateSurface(fbSize.X, fbSize.Y);
         
         _silkWindow.Render += (dt) =>
         {
@@ -188,7 +189,7 @@ public class Window
 
         _silkWindow.FramebufferResize += vector =>
         {
-            _surfaceBridge.UpdateSurface(vector.X, vector.Y);
+            SurfaceBridge.UpdateSurface(vector.X, vector.Y);
             Invalidate();
         };
         
@@ -308,6 +309,7 @@ public class Window
 
     public static void WakeLoop()
     {
+        if (Windows.Count == 0) return;
         Windows[0].GetWindow().ContinueEvents();
     }
 
@@ -355,11 +357,11 @@ public class Window
 
     private void DrawContentWrapper()
     {
-        if (_surfaceBridge.IsEachFrameCall())
-            _surfaceBridge.Frame(DrawContent);
+        if (SurfaceBridge.IsEachFrameCall())
+            SurfaceBridge.Frame(DrawContent);
         else
         {
-            var surface = _surfaceBridge.GetSurface();
+            var surface = SurfaceBridge.GetSurface();
             if (surface == null) return;
             DrawContent(surface);
         }
@@ -392,7 +394,7 @@ public class Window
         var eTime = DateTime.UtcNow;
         var between = (eTime - _lastTime).TotalSeconds;
 
-        if (_fpsAvr.Count > 64)
+        if (_fpsAvr.Count > 10)
             _fpsAvr.RemoveAt(0);
                 
         _fpsAvr.Add(between);
@@ -413,12 +415,12 @@ public class Window
         
         canvas.RestoreToCount(0);
         canvas.Flush();
-        _surfaceBridge.Flush(this);
+        SurfaceBridge.Flush(this);
         
         _lastTime = DateTime.UtcNow;
     }
 
-    private static Thread _wakeThread = new Thread(WakeThreadFunc) {IsBackground = true};
+    private static Thread _wakeThread = new (WakeThreadFunc) {IsBackground = true};
     private static readonly Lock TimeoutLock = new ();
 
     private static DateTime? SafeWakeAt {
@@ -530,6 +532,7 @@ public class Window
         
         _silkWindow.Reset();
         _wakeThread.Interrupt();
+        SurfaceBridge.Dispose();
     }
     
     private void DispatchMouseHover(IMouse mouse, Vector2 position)
@@ -641,12 +644,12 @@ public class Window
 
         foreach (var child in Enumerable.Reverse(_flatRenderList))
         {
-            var ht = child.Hittest(x, y);
-            
             if (!child.Enabled || !child.Scrollable) continue;
+            var ht = child.Hittest(x, y);
             if (!ht) continue;
             
             child.MouseEvents.OnScroll.Invoke(wheel.X * 10, wheel.Y * 10); // из-за *0.1f в коде глфв
+            break;
         }
 
         WakeLoop();

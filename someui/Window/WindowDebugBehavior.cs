@@ -10,7 +10,8 @@ public class RectView : SceneWidget
     private static readonly SKColor ParentColor = new(0xA8, 0x55, 0xF7);    // фиолетовый — родитель
     private static readonly SKColor DrawRectColor = new(0xF5, 0x9E, 0x0B);  // жёлтый — DrawRect
     private static readonly SKColor ClickableColor = new(0x22, 0xC5, 0x5E); // зелёный — ClickableZone
-
+    private static readonly SKColor HintColor = SKColors.Red;
+    
     private static readonly SKPathEffect DashedEffect = SKPathEffect.CreateDash([4f, 3f], 0f);
 
     private static readonly SKPaint CardBg = new()
@@ -73,6 +74,21 @@ public class RectView : SceneWidget
         Color = ClickableColor.WithAlpha(255),
         IsAntialias = true
     };
+    
+    private static readonly SKPaint HintFill = new()
+    {
+        Style = SKPaintStyle.Fill,
+        Color = HintColor.WithAlpha(48),
+        IsAntialias = true
+    };
+
+    private static readonly SKPaint HintStroke = new()
+    {
+        Style = SKPaintStyle.Stroke,
+        StrokeWidth = 1.75f,
+        Color = HintColor.WithAlpha(255),
+        IsAntialias = true
+    };
 
     private static readonly SKPaint LabelPaint = new()
     {
@@ -98,30 +114,6 @@ public class RectView : SceneWidget
         }
     }
 
-    /// <summary>
-    /// Пересечение AbsoluteClipRect виджета и его родителя.
-    /// </summary>
-    public SKRect? ClickableZone
-    {
-        get
-        {
-            var selfClip = Exposable?.AbsoluteClipRect;
-            var parentClip = Exposable?.Parent?.AbsoluteClipRect;
-
-            if (selfClip is null && parentClip is null)
-                return null;
-
-            if (selfClip is null)
-                return parentClip;
-
-            if (parentClip is null)
-                return selfClip;
-
-            var inter = SKRect.Intersect(selfClip.Value, parentClip.Value);
-            return inter.IsEmpty ? null : inter;
-        }
-    }
-
     public RectView(SceneWidget parent, BaseWidget exposable) : base(parent)
     {
         Exposable = exposable;
@@ -144,7 +136,8 @@ public class RectView : SceneWidget
 
         SKRect? parentRect = Exposable.Parent?.DrawRect();
         SKRect targetRect = Exposable.DrawRect();
-        SKRect? clickRect = ClickableZone;
+        SKRect? clickRect = Exposable.AbsoluteClipRect;
+        SKRect hintRect = new SKRect(0, 0, Exposable.HintWidth, Exposable.HintHeight);
 
         // Собираем общий bounding box всех прямоугольников, чтобы красиво вписать их в схему
         // Внутри DrawContent в RectView:
@@ -209,6 +202,13 @@ public class RectView : SceneWidget
             var dClick = ToDiagram(cRect);
             ctx.DrawRect(dClick, ClickableFill);
             ctx.DrawRect(dClick, ClickableStroke);
+        }
+
+        if (!hintRect.IsEmpty)
+        {
+            var dClick = ToDiagram(hintRect);
+            ctx.DrawRect(dClick, HintFill);
+            ctx.DrawRect(dClick, HintStroke);
         }
 
         // Компактная легенда внизу схемки
@@ -285,7 +285,6 @@ public class PropertyView : Container
                 var maxKey = totalText.Split('\n').Select(line => line.Split(": ")).Select(kv => kv[0].Length).Prepend(0).Max();
 
                 var formattedText = "";
-                
 
                 foreach (var line in totalText.Split("\n"))
                 {
@@ -294,8 +293,20 @@ public class PropertyView : Container
                     if (kv[0] == "Text" && Exposable == _baseInfoLabel) continue;
                     formattedText += kv[0] + new string(' ', maxKey - kv[0].Length) + " : " + kv[1] + "\n";
                 }
-                
+
                 _baseInfoLabel.Text = formattedText;
+
+                foreach (var child in new List<BaseWidget>(_mouseEvents.Children))
+                    child.Dispose();
+
+                if (Exposable is Button)
+                {
+                    foreach (var @delegate in ((Button)Exposable).GetCommandAction().GetInvocationList())
+                    {
+                        var btn = new Button(_mouseEvents, @delegate.Method.Name, (Action)@delegate);
+                        btn.Place(PlacementConfig.Auto);
+                    }
+                }
             }
         }
     }
@@ -305,7 +316,7 @@ public class PropertyView : Container
     public PropertyView(BaseWidget parent, BaseWidget? exposable) : base(parent, SKColors.Gray)
     {
         _header = new Container(this);
-        _header.Place(PlacementConfig.Fast);
+        _header.Place(PlacementConfig.Auto);
         _header.ChildrenPlacementConfig.ChildDirection = Direction.Row;
         
         _container = new Container(this);
@@ -320,7 +331,7 @@ public class PropertyView : Container
         _rects.Place(PlacementConfig.FullParent);
 
         _baseInfoLabel = new Label(_base, "", fontFamily:"JetBrainsMono", fontSize:13);
-        _baseInfoLabel.Place(PlacementConfig.Fast);
+        _baseInfoLabel.Place(PlacementConfig.Auto);
 
         _rv = new RectView(_rects, null);
         _rv.Place(PlacementConfig.FullParent);
@@ -331,7 +342,7 @@ public class PropertyView : Container
             _base.Enabled = true;
             _mouseEvents.Enabled = false;
         });
-        b.Place(PlacementConfig.Fast);
+        b.Place(PlacementConfig.Auto);
         
         var b1 = new Button(_header, "Events", () =>
         {
@@ -339,7 +350,7 @@ public class PropertyView : Container
             _base.Enabled = false;
             _mouseEvents.Enabled = true;
         });
-        b1.Place(PlacementConfig.Fast);
+        b1.Place(PlacementConfig.Auto);
 
         var b2 = new Button(_header, "Rects", () =>
         {
@@ -347,7 +358,7 @@ public class PropertyView : Container
             _base.Enabled = false;
             _mouseEvents.Enabled = false;
         });
-        b2.Place(PlacementConfig.Fast);
+        b2.Place(PlacementConfig.Auto);
         
         Exposable = exposable;
     }
@@ -364,6 +375,7 @@ public class Tree : SceneWidget
     private bool _lazyScheduled = false;
 
     public event Action<BaseWidget> Select;
+    public event Action<BaseWidget?>? SelectHover;
     
     public Tree(SceneWidget parent, BaseWidget treeRoot, PropertyView? propertyView) : base(parent)
     {
@@ -376,7 +388,7 @@ public class Tree : SceneWidget
             PlacementValue.Relative(1f), 
             PlacementValue.Auto()));
 
-        _tree = new Container(this, SKColors.Black);
+        _tree = new Container(this, SKColors.Black) {Name = "TreeviewScrollable"};
         _tree.Place(new PlacementConfig(
             PlacementValue.Fixed(0),
             PlacementValue.Auto(), 
@@ -386,12 +398,10 @@ public class Tree : SceneWidget
         _header.ChildrenPlacementConfig.ChildDirection = Direction.Row;
         
         var lbl = new Label(_header, "Tree view");
-        lbl.Place(PlacementConfig.Fast);
+        lbl.Place(PlacementConfig.Auto);
 
         var btn = new Button(_header, "Update tree", Rebuild);
-        btn.Place(PlacementConfig.Fast);
-        
-        Console.WriteLine($"{btn}: {btn.RealWindow}");
+        btn.Place(PlacementConfig.Auto);
         
         _tree.Scrollable = true;
         
@@ -426,32 +436,71 @@ public class Tree : SceneWidget
         _rebuildProcess = true;
         foreach (var child in new List<BaseWidget>(_tree.Children))
         {
-            child.Destroy();
+            child.Dispose();
         }
 
-        var createFunc = (BaseWidget wdg, int level) =>
+        void CreateFunc(BaseWidget wdg, int level)
         {
-            var lbl = new Button(_tree, $"<{wdg.Name}>", () =>
+            var lbl = new Button(_tree, $"<{wdg.GetType().Name} Id={wdg.Id} Name={wdg.Name} Tags=[{string.Join(", ", wdg.Tags)}]>", () =>
             {
                 _propertyView?.Exposable = wdg;
-                Select.Invoke(wdg);
-            }, fontFamily: "JetBrainsMono");
-            lbl.Place(PlacementConfig.Fast);
+                Select?.Invoke(wdg);
+            }, fontFamily: "JetBrainsMono", backgroundIdleColor: wdg.RealEnabled() ? null: SKColors.Gray.WithAlpha(70));
+            lbl.MouseEvents.OnHoverEnter += (_, _) => SelectHover?.Invoke(wdg); 
+            lbl.MouseEvents.OnHoverExit += (_, _) => SelectHover?.Invoke(null);
+            lbl.Place(PlacementConfig.Auto);
             lbl.PlacementConfig.X = PlacementValue.Fixed(level * 20);
-        };
+        }
 
-        createFunc(_treeRoot, 0);
-        Collect(_treeRoot, createFunc);
+        CreateFunc(_treeRoot, 0);
+        Collect(_treeRoot, CreateFunc);
         _rebuildProcess = false;
     }
 }
+
+public class Pager : Container
+{
+    public readonly Container Header;
+    public readonly Container Content;
+
+    public Pager(SceneWidget parent, SKColor? bg = null) : base(parent, bg)
+    {
+        Header = new Container(this);
+        Header.ChildrenPlacementConfig.ChildDirection = Direction.Row;
+        Header.Place(PlacementConfig.Auto);
+        Content = new Container(this);
+        Content.Place(new PlacementConfig
+        {
+            Y = PlacementValue.Auto(),
+            Width = PlacementValue.Relative(1f),
+            Height = PlacementValue.Relative(1f)
+        });
+    }
+
+    public void GoTo(string name)
+    {
+        foreach (var child in Content.Children)
+            child.Enabled = child.Tags.Contains($"PagerContent--{name}");
+    }
+
+    public Container CreatePage(string name)
+    {
+        var cnt = new Container(Content);
+        cnt.Place(PlacementConfig.FullParent);
+        cnt.Enabled = Content.Children.Count == 1;
+        cnt.Tags.Add($"PagerContent--{name}");
+        var btn = new Button(Header, name, () => GoTo(name));
+        btn.Place(PlacementConfig.Auto);
+        return cnt;
+    }
+}
+
 public class WindowDebugBehavior : IWindowBehavior
 {
     private Container _realRoot = new(null, SKColors.Black) { Name = "Debug_RRoot"};
-    private SceneWidget _debugContent;
-    private SceneWidget _debugCntHeader;
     private SceneWidget _widnowContent;
-    private SceneWidget debugContentRoot;
+    private SceneWidget _debugContentRoot;
+    private Pager? _debugContentPager;
     private PropertyView _propertyView;
     private Tree _tree;
     private BaseWidget? _selected;
@@ -464,33 +513,29 @@ public class WindowDebugBehavior : IWindowBehavior
         set
         {
             field = value;
-            debugContentRoot.Enabled = value;
+            _debugContentRoot.Enabled = value;
             if (value)
             {
-                debugContentRoot.PlacementConfig.X.Value = 0.5f;
-                _widnowContent.PlacementConfig.Width.Value = 0.5f;
+                _debugContentRoot.Place(PlacementConfig.Relative(0.5f, 0f, 0.5f, 1f));
+                _widnowContent.Place(PlacementConfig.Relative(0f, 0f, 0.5f, 1f));
             }
             else
             {
-                debugContentRoot.PlacementConfig.X.Value = 1f;
-                _widnowContent.PlacementConfig.Width.Value = 1f;
+                _debugContentRoot.Place(PlacementConfig.Relative(1f, 0f, 0.5f, 1f));
+                _widnowContent.Place(PlacementConfig.FullParent);
             }
-            _window?.InvalidateScene();
+            _window?.InvalidateFlat();
+            _window?.Invalidate();
         }
     }
+    
     public WindowDebugBehavior()
     {
-        debugContentRoot = new Container(_realRoot, SKColors.Gray)
+        _debugContentRoot = new SceneWidget(_realRoot)
         {
             SceneOrder = 1, Name = "Debug_ContentRoot"
         };
-        debugContentRoot.Place(PlacementConfig.Relative(0.5f, 0f, 0.5f, 1f));
-        _debugCntHeader = new Container(debugContentRoot) {Name = "Debug_CHeader"};
-        _debugCntHeader.Place(PlacementConfig.Fast);
-        _debugCntHeader.ChildrenPlacementConfig.ChildDirection = Direction.Row;
-        _debugContent = new Container(debugContentRoot) {Name = "Debug_CContent"};
-        _debugContent.Place(PlacementConfig.FullParent);
-        _debugContent.PlacementConfig.Y = PlacementValue.Auto();
+        _debugContentRoot.Place(PlacementConfig.Relative(0.5f, 0f, 0.5f, 1f));
         _widnowContent = new SceneWidget(_realRoot) {Name = "Debug_WinContent"};;
         _widnowContent.Place(PlacementConfig.HalfParentWidth);
         _realRoot.ChildrenPlacementConfig.Propagate = false;
@@ -500,8 +545,8 @@ public class WindowDebugBehavior : IWindowBehavior
     public void DrawHighlight(SKCanvas canvas)
     {
         if (_selected == null) return;
-        canvas.DrawRect(_selected.ClickableZone, WidgetStatic.HalfRedDebugPaint);
-        canvas.DrawRect(_selected.ClickableZone, WidgetStatic.RedStrokeDebugPaint);
+        canvas.DrawRect(_selected.AbsoluteClipRect, WidgetStatic.HalfRedDebugPaint);
+        canvas.DrawRect(_selected.AbsoluteClipRect, WidgetStatic.RedStrokeDebugPaint);
     }
     
     public void OnAttach(Window window)
@@ -514,73 +559,90 @@ public class WindowDebugBehavior : IWindowBehavior
         _widnowContent.RealWindow = window;
         oldRootWidget.SetParent(_widnowContent);
         oldRootWidget.Place(PlacementConfig.FullParent);
-        _debugContent.RealWindow = window;
-        _debugCntHeader.RealWindow = window;
-
-        var btn = new Button(_debugCntHeader, "Tree", () =>
-        {
-            _tree.Enabled = true;
-        }) {Name = "Debug_MainSelectTreeview"};
-        btn.Place(PlacementConfig.Fast);
+        _debugContentRoot.RealWindow = window;
+        var debugCnt = new Container(_debugContentRoot);
+        _debugContentPager = new Pager(debugCnt);
+        _debugContentPager.Place(PlacementConfig.FullParent);
+        debugCnt.Place(PlacementConfig.Relative(0f, 0f, 1f, 0.7f));
+        _debugContentPager.Header.RealWindow = window;
+        _debugContentPager.Content.RealWindow = window;
         
-        var btn1 = new Button(_debugCntHeader, "Settings", () =>
-        {
-            _tree.Enabled = false;
-        }) {Name = "Debug_MainSelectSettings"};
-        btn1.Place(PlacementConfig.Fast);
-
-        var settings = new Container(_debugContent);
-        settings.Place(PlacementConfig.Relative(0f, 0f, 1f, 0.7f));
+        var treePage = _debugContentPager.CreatePage("Tree");
+        var settings = _debugContentPager.CreatePage("Settings");
 
         var lbl = new Label(settings, "Enable DebugLogger.EnabledHover") {Name = "Debug_HoverDebugSettLabel"};
-        lbl.Place(PlacementConfig.Fast);
+        lbl.Place(PlacementConfig.Auto);
         var switchDebugHover = new Switch(settings, (v) =>
         {
             DebugLogger.EnabledHover = v;
             lbl.Text = $"Enable DebugLogger.EnabledHover {v}";
         }) {Name = "Debug_HoverDebugSettSwitch"};
-        switchDebugHover.Place(PlacementConfig.Fast);
+        switchDebugHover.Place(PlacementConfig.Auto);
 
         foreach (var wnd in Window.Windows)
         {
-            var lbl1 = new Label(settings, $"Enable debug for {wnd}") {Name = $"Debug_DebugEnableLabel--{wnd}"};
-            lbl1.Place(PlacementConfig.Fast);
+            var lbl1 = new Label(settings, $"---{wnd}---\nContext: {wnd.SurfaceBridge.GetType()}\nIsGpu SB: {wnd.SurfaceBridge.IsGPU()}\nIsEachFrameCall SB: {wnd.SurfaceBridge.IsEachFrameCall()}\nDebug") {Name = $"Debug_DebugEnableLabel--{wnd}"};
+            lbl1.Place(PlacementConfig.Auto);
             var switchDebug = new Switch(settings, (v) =>
             {
                 wnd.Debug = v;
             }) {Name = $"Debug_DebugEnableSwitch--{wnd}"};
-            switchDebug.Place(PlacementConfig.Fast);
+            switchDebug.Place(PlacementConfig.Auto);
+            
+            if (wnd.SurfaceBridge.IsGPU()) 
+            { 
+                var cleanupBtn = new Button(settings, "PurgeUnlockedResources", () =>
+                {
+                    wnd.SurfaceBridge.GetContext()?.PurgeUnlockedResources(false);
+                });
+                cleanupBtn.Place(PlacementConfig.Auto);
+                var cleanup1Btn = new Button(settings, "PurgeResources (!)", () =>
+                {
+                    wnd.SurfaceBridge.GetContext()?.PurgeResources();
+                });
+                cleanup1Btn.Place(PlacementConfig.Auto);
+                var cleanup2Btn = new Button(settings, "SkiaSharp.SKGraphics.PurgeAllCaches",
+                    SKGraphics.PurgeAllCaches);
+                cleanup2Btn.Place(PlacementConfig.Auto);
+            }
         }
+        
+        var cleanup3Btn = new Button(settings, "Collect GC",
+            GC.Collect);
+        cleanup3Btn.Place(PlacementConfig.Auto);
 
         window.Render += DrawHighlight;
         
-        _propertyView = new PropertyView(_debugContent, oldRootWidget) {Name = $"Debug_DebugPropView"};
-        _propertyView.Place(PlacementConfig.Relative(0f, 0.71f, 1f, 0.3f));
-        _tree = new Tree(_debugContent, _realRoot, _propertyView) {Name = $"Debug_Treeview"};
-        _tree.Place(PlacementConfig.Relative(0f, 0f, 1f, 0.7f));
-        _tree.Select += (wdg) =>
+        _propertyView = new PropertyView(_debugContentRoot, oldRootWidget) {Name = $"Debug_DebugPropView"};
+        _propertyView.Place(PlacementConfig.Relative(0f, 0.7f, 1f, 0.3f));
+        _tree = new Tree(treePage, _realRoot, _propertyView) {Name = "Debug_Treeview"};
+        _tree.Place(PlacementConfig.FullParent);
+        _tree.SelectHover += (wdg) =>
         {
-            _selected = wdg;
-            window.CallAfter(() =>
-            {
-                if (_selected == wdg)
-                {
-                    _selected = null;
-                    window.Invalidate();
-                }
-            }, 0.5f);
+           // _selected = wdg;
         };
         
         _tree.LazyRebuild();
+        _widnowContent.OnSceneRebuild += _tree.LazyRebuild;
 
-        debugContentRoot.PlacementConfig.X.Value = 1f;
-        _widnowContent.PlacementConfig.Width.Value = 1f;
+        _expanded = false;
 
         window.KeyboardPress += (kb, key) =>
         {
             if (key == Key.F12)
                 _expanded = !_expanded;
         };
+
+        var gcStats = _debugContentPager.CreatePage("Memory");
+        var gcStatsLbl = new Label(gcStats, "");
+        gcStatsLbl.Place(PlacementConfig.FullParent);
+
+        void UpdateGcStats()
+        {
+            gcStatsLbl.Text = "";
+            window.CallAfter(UpdateGcStats, 1f);
+        }
+        UpdateGcStats();
     }
     
     public void BeforeSceneRebuild(Window window) {}

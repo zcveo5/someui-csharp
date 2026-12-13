@@ -87,6 +87,7 @@ public class MetalSurfaceBridge : ISurfaceBridge
     }
 
     public SKSurface? GetSurface() => null;
+    public GRContext GetContext() => _grContext;
 
     public void UpdateSurface(int width, int height)
     {
@@ -150,6 +151,7 @@ public class MetalSurfaceBridge : ISurfaceBridge
     }
 
     public bool IsEachFrameCall() => true;
+    public bool IsGPU() => true;
 
     // --- P/Invoke биндинги ---
 

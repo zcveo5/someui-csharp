@@ -44,6 +44,14 @@ public class Switch : SceneWidget
         RequiredHeight = 20;
     }
 
+    public override void Dispose()
+    {
+        base.Dispose();
+        _bgPaint.Dispose();
+        _fgPaint.Dispose();
+        _counterPaint.Dispose();
+    }
+
     protected override void DrawContent(SKCanvas ctx, SKSurface surface)
     {
         var drawRect = DrawRect();

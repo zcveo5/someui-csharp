@@ -38,6 +38,17 @@ public struct PlacementConfig(PlacementValue x, PlacementValue y, PlacementValue
     public PlacementValue Width = width;
     public PlacementValue Height = height;
 
+    public static PlacementConfig MakeSize(PlacementValue width, PlacementValue height)
+    {
+        return new PlacementConfig
+        {
+            X = PlacementValue.Fixed(0),
+            Y = PlacementValue.Fixed(0),
+            Width = width,
+            Height = height,
+        };
+    }
+
     public static PlacementConfig Relative(float x, float y, float width, float height) => new PlacementConfig(
         PlacementValue.Relative(x), 
         PlacementValue.Relative(y), 
@@ -51,7 +62,7 @@ public struct PlacementConfig(PlacementValue x, PlacementValue y, PlacementValue
     
     public static PlacementConfig HalfParentHeight(float y = 0f, float x = 0f) => Relative(x, y, 1f, 0.5f);
 
-    public static PlacementConfig Fast => new PlacementConfig(
+    public static PlacementConfig Auto => new (
         PlacementValue.Auto(), 
         PlacementValue.Auto(),
         PlacementValue.Auto(), 
@@ -115,28 +126,19 @@ public class SceneWidget : BaseWidget
         set
         {
             field = value;
-            RealWindow?.InvalidateScene();
+            InvalidateScene();
         }
     } = 0;
     
     public SceneWidget(BaseWidget? parent, Window? realWindow = null) : base(parent, realWindow)
     {
-        if (RealWindow == null) return;
-        OnResize += () =>
-        {
-            RealWindow?.InvalidateScene();
-        };
-        OnRepos += () => RealWindow?.InvalidateScene();
-        RealWindow.InvalidateScene();
+        OnResize += InvalidateScene;
+        OnRepos += InvalidateScene;
+        OnDispose += InvalidateScene;
+        InvalidateScene();
     }
-    
-    public PlacementConfig PlacementConfig = new()
-    {
-        X = PlacementValue.Fixed(0),
-        Y = PlacementValue.Fixed(0),
-        Width = PlacementValue.Auto(),
-        Height = PlacementValue.Auto()
-    };
+
+    public PlacementConfig PlacementConfig = PlacementConfig.Relative(0f, 0f, 0f, 0f);
     
     public ChildrenPlacementConfig ChildrenPlacementConfig = new()
     {
@@ -150,7 +152,7 @@ public class SceneWidget : BaseWidget
     public void Place(PlacementConfig config)
     {
         PlacementConfig = config;
-        RealWindow?.InvalidateScene();
+        InvalidateScene();
     }
 
     protected override bool CanAddChild(BaseWidget child)
@@ -178,7 +180,7 @@ public class SceneWidget : BaseWidget
                 break;
             case PlacementType.Auto:
             default:
-                width = child.RequiredWidth;
+                width = child.HintWidth;
                 break;
         }
         
@@ -192,7 +194,7 @@ public class SceneWidget : BaseWidget
                 break;
             case PlacementType.Auto:
             default:
-                height = child.RequiredHeight;
+                height = child.HintHeight;
                 break;
         }
         
@@ -271,21 +273,21 @@ public class SceneWidget : BaseWidget
                 child.Measure();
             
             //Console.WriteLine($"    {child} - {child.RequiredWidth}x{child.RequiredHeight}");
+
+            var hint = child.CurrentSizeHint();
             
             if (ChildrenPlacementConfig.ChildDirection == Direction.Column)
             {
-                childrenTotalHeight += child.RequiredHeight + ChildrenPlacementConfig.Gap;
-                childrenTotalWidth = Math.Max(childrenTotalWidth, child.RequiredWidth);
+                childrenTotalHeight += child.HintHeight + ChildrenPlacementConfig.Gap;
+                childrenTotalWidth = Math.Max(childrenTotalWidth, hint.X);
             }
             else
             {
-                childrenTotalWidth += child.RequiredWidth + ChildrenPlacementConfig.Gap;
-                childrenTotalHeight = Math.Max(childrenTotalHeight, child.RequiredHeight);
+                childrenTotalWidth += child.HintWidth + ChildrenPlacementConfig.Gap;
+                childrenTotalHeight = Math.Max(childrenTotalHeight, hint.Y);
             }
         }
-
-
-
+        
         if (!ChildrenPlacementConfig.Propagate || Children.Count <= 0)
         {
             //Console.WriteLine($"End measure: {RequiredWidth}x{RequiredHeight}");   
@@ -297,50 +299,99 @@ public class SceneWidget : BaseWidget
         RequiredHeight = childrenTotalHeight + ChildrenPlacementConfig.Margins.Top +
                          ChildrenPlacementConfig.Margins.Bottom;
     }
+
+    public event Action? OnSceneRebuild;
+    private bool _dirtySelf = true;
+    private bool _dirtySubtree = true;
+    private bool _isRebuilding = false;
     
-    public virtual void RebuildScene(int level = 0)
+    public void InvalidateScene()
     {
-        if (ChildrenPlacementConfig.Propagate)
+        if (_isRebuilding)
+            return;
+    
+        _dirtySelf = true;
+    
+        // 1. Поднимаем флаг по предкам вверх до окна, не меняя их _dirtySelf
+        var current = Parent as SceneWidget;
+        while (current != null)
         {
-            Measure();
-            if (Parent == null)
-            {
-                SetActualSizes(ActualX, ActualY, RequiredWidth, RequiredHeight);
-                RealWindow?.SetSize((int)RequiredWidth, (int)RequiredHeight);
-            }
-                
+            if (current._dirtySubtree)
+                break;
+            current._dirtySubtree = true;
+            current = current.Parent as SceneWidget;
         }
+    
+        if (Parent == null)
+            RealWindow?.InvalidateScene();
         else
-        {
-            if (Parent == null)
-                SetActualSizes(ActualX, ActualY, RequiredWidth, RequiredHeight);
-        }
-
-        float auto = 0;
-        
-        //if (level == 0) Console.WriteLine("RBLD");
-        
-        foreach (var child in SceneChildren.OrderBy(wdg => wdg.SceneOrder))
-        {
-            if (child.ChildrenPlacementConfig.Propagate)
-                child.Measure();
-            
-            var (nx, ny, nw, nh, nAuto) = ResolvePlace(child, auto);
-            auto = nAuto;
-            
-            child.SetActualSizes(nx ?? child.ActualX, ny ?? child.ActualY, nw, nh);
-            
-            //Console.WriteLine(new string(' ', level * 4) + $"{child.Name}: {child.ActualX} {child.ActualY} {child.ActualWidth}x{child.ActualHeight}");
-            
-            child.RebuildScene(level + 1);
-        }
-        RealWindow?.Invalidate();
+            (Window as SceneWidget)?.RealWindow?.InvalidateScene();
     }
-
-    public override void Destroy()
+    
+    public virtual void RebuildScene(int level = 0, bool forceDirtyFromParent = false)
     {
-        base.Destroy();
-        RealWindow?.InvalidateScene();
+        bool selfNeedsRebuild = _dirtySelf || forceDirtyFromParent;
+        if (!selfNeedsRebuild && !_dirtySubtree)
+            return;
+    
+        _isRebuilding = true;
+        try
+        {
+            _dirtySelf = false;
+            _dirtySubtree = false;
+    
+            // Вызываем OnSceneRebuild только если сам этот узел был помечен как dirty
+            if (selfNeedsRebuild)
+                OnSceneRebuild?.Invoke();
+    
+            if (ChildrenPlacementConfig.Propagate)
+            {
+                Measure();
+                if (Parent == null)
+                {
+                    SetActualSizes(0, 0, HintWidth, HintHeight);
+                    RealWindow?.SetSize((int)HintWidth, (int)HintHeight);
+                }
+            }
+            else if (Parent == null)
+            {
+                SetActualSizes(0, 0, HintWidth, HintHeight);
+            }
+    
+            float auto = 0;
+            foreach (var child in SceneChildren.OrderBy(wdg => wdg.SceneOrder))
+            {
+                bool childHasDirtySubtree = child._dirtySelf || child._dirtySubtree;
+    
+                if (child.ChildrenPlacementConfig.Propagate)
+                    child.Measure();
+    
+                var (nx, ny, nw, nh, nAuto) = ResolvePlace(child, auto);
+                auto = nAuto;
+    
+                var targetX = nx ?? child.ActualX;
+                var targetY = ny ?? child.ActualY;
+                bool geometryChanged = targetX != child.ActualX || targetY != child.ActualY ||
+                                       nw != child.ActualWidth || nh != child.ActualHeight;
+    
+                child.SetActualSizes(targetX, targetY, nw, nh);
+    
+                // 2. Пробрасываем грязное состояние ВНИЗ детям, если:
+                // - у самого ребёнка изменились размеры/позиция от родителя (geometryChanged), ИЛИ
+                // - текущий родитель сам перестраивался (selfNeedsRebuild)
+                bool passDirtyDown = geometryChanged || selfNeedsRebuild;
+    
+                if (childHasDirtySubtree || passDirtyDown)
+                    child.RebuildScene(level + 1, forceDirtyFromParent: passDirtyDown);
+            }
+        }
+        finally
+        {
+            _isRebuilding = false;
+        }
+    
+        if (level == 0)
+            RealWindow?.Invalidate();
     }
 
     public override string? GetDebugString()

@@ -87,7 +87,7 @@ public static class SceneWidgetExport
     {
         if (!NativeHandles.TryGet<SceneWidget>(widget, out var value))
             return;
-        value?.Destroy();
+        value?.Dispose();
     }
     
     [PyExport]

@@ -17,7 +17,7 @@ public static class Program2
     public static void Main2(string[] args)
     {
         wnd = Window.MakeWithRootWidget();
-        wnd.Window.AddBehavior(new WindowDebugBehavior());
+        //wnd.Window.AddBehavior(new WindowDebugBehavior());
         wnd.Window.BgColor = SKColors.Black;
         wnd.Window.Propagate = false;
 
@@ -25,19 +25,21 @@ public static class Program2
 
         var cnt = new Container(notes);
         var lbl = new Label(cnt, "test");
-        lbl.Place(PlacementConfig.Fast);
+        lbl.Place(PlacementConfig.Auto);
         pb = new Progressbar(cnt);
-        pb.Place(PlacementConfig.Fast);
+        pb.Place(PlacementConfig.Auto);
         
         notes.NotifyWidget(cnt, timeout:-1f);
 
         var btn = new Container(wnd.Widget);
         btn.Place(PlacementConfig.HalfParentHeight(0.5f));
         
+        //Console.WriteLine($"{btn.AbsoluteClipRect} {btn.CurrentSizeHint()}");
+        
         var button = new Button(btn, "Load", Download);
-        button.Place(PlacementConfig.Fast);
+        button.Place(PlacementConfig.Auto);
         var button1 = new Button(btn, "Reset", () => pb.Value = 0f);
-        button1.Place(PlacementConfig.Fast);
+        button1.Place(PlacementConfig.Auto);
         
         wnd.Window.Run();
     }

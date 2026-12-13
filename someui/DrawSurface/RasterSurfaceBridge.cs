@@ -20,6 +20,8 @@ public sealed unsafe class RasterSurfaceBridge : ISurfaceBridge
         _surfaceProperties = surfaceProperties;
     }
 
+    public GRContext? GetContext() => null;
+
     public SKSurface? GetSurface() => _surface;
 
     public void Dispose()
@@ -81,5 +83,6 @@ public sealed unsafe class RasterSurfaceBridge : ISurfaceBridge
     }
 
     public bool IsEachFrameCall() => false;
+    public bool IsGPU() => false;
     public void Frame(Action<SKSurface> render) {}
 }

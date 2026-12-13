@@ -17,6 +17,8 @@ public class OpenGlSurfaceBridge: ISurfaceBridge
         _grContext = GRContext.CreateGl(_grGlInterface);
         if (_grContext == null) throw new InvalidOperationException($"GRContext.CreateGl returned null");
     }
+    
+    public GRContext GetContext() => _grContext;
 
     public void Dispose()
     {
@@ -65,5 +67,6 @@ public class OpenGlSurfaceBridge: ISurfaceBridge
     }
     
     public bool IsEachFrameCall() => false;
+    public bool IsGPU() => true;
     public void Frame(Action<SKSurface> render) {}
 }

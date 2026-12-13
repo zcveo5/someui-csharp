@@ -13,6 +13,9 @@ public class Button : Label
     private readonly SKPaint _borderPaint;
 
     public bool Flat;
+    public event Action Command;
+
+    public Action GetCommandAction() => Command;
     
     public Button(BaseWidget parent, string text, Action? command, string fontFamily = "Inter", int fontSize = 14,
         SKTypeface? typeface = null,
@@ -33,14 +36,19 @@ public class Button : Label
         _backgroundHeldColor = backgroundHeldColor ?? _backgroundIdleColor.ColorMix(80f, SKColors.Black);
         
         MouseEvents.OnLeftButtonRelease += (_, _) => {SetColors();};
-        if (command != null)
-            MouseEvents.OnLeftButtonRelease += (_, _) => { command(); };
         MouseEvents.OnLeftButtonPress += (_, _) => {SetColors();};
 
         MouseEvents.OnHoverEnter += (_, _) => { SetColors(); };
         MouseEvents.OnHoverExit += (_, _) => {SetColors();};
         
         SetColors();
+
+        OnDispose += () =>
+        {
+            _borderPaint.Dispose();
+        };
+        Command += command;
+        MouseEvents.OnLeftButtonRelease += (_, _) => Command?.Invoke();
     }
 
     private void SetColors()

@@ -24,6 +24,13 @@ public class BlurCnt(SceneWidget parent, SKColor color, float sigma) : Container
         ImageFilter = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp)
     };
 
+    public override void Dispose()
+    {
+        base.Dispose();
+        _blurPaint.ImageFilter.Dispose();
+        _blurPaint.Dispose();
+    }
+
     protected override void DrawContent(SKCanvas ctx, SKSurface surface)
     {
         var drawRect = DrawRect();
@@ -160,6 +167,12 @@ class Img : SceneWidget
         MouseEvents.OnLeftButtonPress += (_, _) => SetTarget();
         MouseEvents.OnLeftButtonRelease += (_, _) => Expand();
 
+        OnDispose += () =>
+        {
+            _imageFull?.Dispose();
+            _imageSmall?.Dispose();
+        };
+
         if (_image == null) return;
         
         RequiredWidth = _image.Width;
@@ -168,6 +181,8 @@ class Img : SceneWidget
 
     public void SetImage(string path)
     {
+        _imageFull?.Dispose();
+        _imageSmall?.Dispose();
         _imageFull = LoadThumbnail(path, _maxSize);
         _imageSmall = LoadThumbnail(path, 200);
         _image = _imageSmall;
@@ -385,13 +400,13 @@ class GridContainer(BaseWidget parent, SKColor bg, int elementsInRow) : Containe
         return (x, y, cellWidth, cellHeight, auto);
     }
 
-    public override void RebuildScene(int level = 0)
+    public override void RebuildScene(int level = 0, bool forceDirtyFromParent = false)
     {
         Measure();
         _curCol = 0;
         _curRow = 0;
         _curY = 0;
-        base.RebuildScene(level);
+        base.RebuildScene(level, forceDirtyFromParent);
     }
 }
 
@@ -409,6 +424,8 @@ class MenuContainer : Container
             Style = SKPaintStyle.Stroke,
             StrokeWidth = 1f
         };
+
+        OnDispose += _counterPaint.Dispose;
     }
 
     protected override void DrawContent(SKCanvas ctx, SKSurface surface)
@@ -420,66 +437,112 @@ class MenuContainer : Container
 }
 
 
-class Slider : SceneWidget
+class Slider : SceneWidget, IDisposable
 {
-    public float From;
-    public float To;
-    public float Value { get; private set; }
+    private float _from;
+    private float _to;
+    private float _value;
+
+    public float From
+    {
+        get => _from;
+        set { _from = value; Value = _value; }
+    }
+
+    public float To
+    {
+        get => _to;
+        set { _to = value; Value = _value; }
+    }
+
+    public float Value
+    {
+        get => _value;
+        set
+        {
+            float clamped = Math.Clamp(value, Math.Min(_from, _to), Math.Max(_from, _to));
+            if (Math.Abs(_value - clamped) < float.Epsilon) return;
+
+            _value = clamped;
+            ValueChange?.Invoke(_value);
+            RealWindow?.Invalidate();
+        }
+    }
+
     public event Action<float>? ValueChange;
 
-    private float _valueAt;
-    private float _startX;
-    private float _startThumbX;
+    private readonly SKPaint _trackBgPaint;
+    private readonly SKPaint _trackFillPaint;
+    private readonly SKPaint _thumbPaint;
 
-    private readonly SKPaint _bgPaint;
-    private readonly SKPaint _fgPaint;
-    private readonly SKPaint _counterPaint;
-
-    public Slider(SceneWidget parent, float from, float to, Action<float> valueCallback, SKColor? bg = null, SKColor? fg = null) : base(parent)
+    public Slider(SceneWidget parent, float from, float to, Action<float>? valueCallback = null, SKColor? bg = null, SKColor? fg = null) : base(parent)
     {
-        _bgPaint = new SKPaint { Color = bg ?? SKColors.Gray, IsAntialias = true };
-        _fgPaint = new SKPaint { Color = fg ?? SKColors.White, IsAntialias = true };
-        _counterPaint = new SKPaint { Color = fg ?? SKColors.White, StrokeWidth = 1f, Style = SKPaintStyle.Stroke, IsAntialias = true };
+        var accent = fg ?? SKColors.White;
+        _trackBgPaint = new SKPaint { Color = bg ?? new SKColor(80, 80, 80), IsAntialias = true };
+        _trackFillPaint = new SKPaint { Color = accent.WithAlpha(180), IsAntialias = true };
+        _thumbPaint = new SKPaint { Color = accent, IsAntialias = true };
 
-        From = from;
-        To = to;
-        Value = from;
-        ValueChange += valueCallback;
+        _from = from;
+        _to = to;
+        _value = from;
+        if (valueCallback != null) ValueChange += valueCallback;
 
-        MouseEvents.OnLeftButtonPress += (x, y) =>
-        {
-            _startX = x - ActualGlobalX;
-            _startThumbX = _valueAt;
-        };
-
+        MouseEvents.OnLeftButtonPress += (x, y) => UpdateFromMouse(x);
         MouseEvents.OnHover += (x, y) =>
         {
-            if (!HeldNow) return;
-
-            float localX = x - ActualGlobalX;
-            float maxOffset = Math.Max(0f, ActualWidth - ActualHeight * 1.2f);
-
-            _valueAt = Math.Clamp(_startThumbX + (localX - _startX), 0f, maxOffset);
-            float t = maxOffset > 0f ? _valueAt / maxOffset : 0f;
-            Value = From + t * (To - From);
-
-            ValueChange?.Invoke(Value);
-            RealWindow?.Invalidate();
+            if (HeldNow) UpdateFromMouse(x);
         };
 
         RequiredWidth = 100;
         RequiredHeight = 28;
+        
+        OnDispose += () =>
+        {
+            _thumbPaint.Dispose();
+            _trackBgPaint.Dispose();
+            _trackFillPaint.Dispose();
+        };
+    }
+
+    private void UpdateFromMouse(float globalMouseX)
+    {
+        var rect = DrawRect();
+        float thumbRadius = (rect.Height - 6f) / 2f;
+        float usableWidth = Math.Max(1f, rect.Width - thumbRadius * 2f);
+        float localX = globalMouseX - ActualGlobalX - thumbRadius;
+
+        float t = Math.Clamp(localX / usableWidth, 0f, 1f);
+        Value = _from + t * (_to - _from);
     }
 
     protected override void DrawContent(SKCanvas ctx, SKSurface surface)
     {
-        var drawRect = DrawRect();
-        ctx.DrawRoundRect(2, drawRect.Height / 2 - 5, drawRect.Width - 4, 10, 10f, 10f, _bgPaint);
-        ctx.DrawRoundRect(_valueAt + 2, 2, drawRect.Height * 1.2f - 4, drawRect.Height - 4, 10f, 10f, _fgPaint);
-        ctx.DrawRoundRect(_valueAt + 2, 2, drawRect.Height * 1.2f - 4, drawRect.Height - 4, 10f, 10f, _counterPaint);
+        var rect = DrawRect();
+        float centerY = rect.Height / 2f;
+        float trackHeight = 6f;
+        float thumbRadius = (rect.Height - 6f) / 2f;
+
+        float range = _to - _from;
+        float t = Math.Abs(range) > float.Epsilon ? Math.Clamp((_value - _from) / range, 0f, 1f) : 0f;
+        float thumbX = thumbRadius + t * Math.Max(0f, rect.Width - thumbRadius * 2f);
+
+        // Фон трека
+        ctx.DrawRoundRect(thumbRadius, centerY - trackHeight / 2f, rect.Width - thumbRadius * 2f, trackHeight, trackHeight / 2f, trackHeight / 2f, _trackBgPaint);
+
+        // Заполненная часть трека
+        ctx.DrawRoundRect(thumbRadius, centerY - trackHeight / 2f, Math.Max(0f, thumbX - thumbRadius), trackHeight, trackHeight / 2f, trackHeight / 2f, _trackFillPaint);
+
+        // Круглый бегунок
+        ctx.DrawCircle(thumbX, centerY, thumbRadius, _thumbPaint);
+    }
+
+    public void Dispose()
+    {
+        _trackBgPaint.Dispose();
+        _trackFillPaint.Dispose();
+        _thumbPaint.Dispose();
     }
 }
-
 public class Notifications(SceneWidget parent) : SceneWidget(parent)
 {
     public void NotifyText(string text)
@@ -492,7 +555,7 @@ public class Notifications(SceneWidget parent) : SceneWidget(parent)
     {
         if (widget.Parent != this)
             widget.SetParent(this);
-        widget.Place(PlacementConfig.Fast);
+        widget.Place(PlacementConfig.Auto);
         if (timeout < 0) return;
         RealWindow?.CallAfter(() => DestroyWrapper(widget, destroy), timeout);
     }
@@ -508,7 +571,7 @@ public class Notifications(SceneWidget parent) : SceneWidget(parent)
         switch (destroy)
         {
             case true when widget.Alive:
-                widget.Destroy();
+                widget.Dispose();
                 return;
             case false:
                 widget.Enabled = false;
@@ -526,6 +589,11 @@ class Progressbar : SceneWidget
     {
         RequiredWidth = 100;
         RequiredHeight = 10;
+        OnDispose += () =>
+        {
+            _bg.Dispose();
+            _fg.Dispose();
+        };
     }
 
     public float Value
@@ -565,7 +633,7 @@ public static class Program
         };
         menuOwner.MouseEvents.OnRightButtonRelease += (x, y) =>
         {
-            Console.WriteLine($"Window state: {rootWindow.GetWindow().WindowState}");
+            //Console.WriteLine($"Window state: {rootWindow.GetWindow().WindowState}");
             if (rootWindow.GetWindow().WindowState != WindowState.Maximized)
             {
                 foreach (var child in menuWindow.RootWidget.Children)
@@ -604,7 +672,7 @@ public static class Program
         foreach (var child in new List<BaseWidget>(cnt.Children))
         {
             if (child.Tags.Contains("LoadedImage"))
-                child.Destroy();
+                child.Dispose();
         }
         foreach (var imgPath in Directory.EnumerateFiles(ImagesDir))
         {
@@ -615,10 +683,10 @@ public static class Program
             lbl1.SetActualSizes(0, 0,200, 200);
             var lblMenu = new MenuContainer(menuWindow.Widget, SKColors.Wheat, SKColors.Black, rootWindow.Window);
             var lblInMenu = new Label(lblMenu, imgPath, textColor:SKColors.Black, backgroundColor:SKColors.Transparent);
-            lblInMenu.Place(PlacementConfig.Fast);
+            lblInMenu.Place(PlacementConfig.Auto);
             AssignMenu(lbl1, lblMenu, rootWindow.Window, menuWindow.Window);
         }
-        cnt.RealWindow?.InvalidateScene();
+        cnt.InvalidateScene();
     }
 
     private static Label _ovAddFileLbl;
@@ -696,12 +764,12 @@ public static class Program
         };
         wndControls.Place(PlacementConfig.FullParent);
         var sldValLbl = new Label(wndControls, "Value: ", backgroundColor:SKColors.Transparent);
-        sldValLbl.Place(PlacementConfig.Fast);
+        sldValLbl.Place(PlacementConfig.Auto);
         var sldTest = new Slider(wndControls, 32, 4096, (v) =>
         {
             sldValLbl.Text = ($"Value: {v}");
         });
-        sldTest.Place(PlacementConfig.Fast);
+        sldTest.Place(PlacementConfig.Auto);
         sldTest.PlacementConfig.Width = PlacementValue.Fixed(400);
 
         var cnt = new GridContainer(wnd1.Widget, SKColors.Wheat, 5);
@@ -720,7 +788,7 @@ public static class Program
         {
             ReloadImages(cnt, (int)sldTest.Value);
         }, backgroundIdleColor:SKColors.Gray);
-        reloadImgsBtn.Place(PlacementConfig.Fast);
+        reloadImgsBtn.Place(PlacementConfig.Auto);
         
         ReloadImages(cnt);
 
@@ -748,16 +816,18 @@ public static class Program
         _fDropOverlay.Enabled = false;
         _fDropOverlay.Place(PlacementConfig.FullParent);
         _ovAddFileLbl = new Label(_fDropOverlay, "");
-        _ovAddFileLbl.Place(PlacementConfig.Fast);
+        _ovAddFileLbl.Place(PlacementConfig.Auto);
         var fDropCommit = new Button(_fDropOverlay, "Commit", () =>
         {
             _fDropOverlay.Enabled = false;
             if (_currentFileDropOverlay == null) return;
             CommitAddFile(_currentFileDropOverlay);
         });
-        fDropCommit.Place(PlacementConfig.Fast);
+        fDropCommit.Place(PlacementConfig.Auto);
 
         var notifications = new Notifications(wnd1.Widget);
+        notifications.Clickable = false;
+        notifications.Hoverable = false;
 
         notifications.NotifyText("Shift+Esc+Q - Image controls");
         wnd1.Window.CallAfter(() => cnt.RebuildScene(), 0.4f);
@@ -773,15 +843,15 @@ public static class Program
             var notifyCnt = new Container(notifications, counter: true);
 
             var lbl = new Label(notifyCnt, "Download: " + (!interAvailable ? "Inter " : "") + (!jbMonoAvailable ? "JetBrains Mono" : "") + " fonts?");
-            lbl.Place(PlacementConfig.Fast);
+            lbl.Place(PlacementConfig.Auto);
 
             var buttons = new SceneWidget(notifyCnt);
-            buttons.Place(PlacementConfig.Fast);
+            buttons.Place(PlacementConfig.Auto);
             buttons.ChildrenPlacementConfig.ChildDirection = Direction.Row;
 
             var ok = new Button(buttons, "Okay", () =>
             {
-                notifyCnt.Destroy();
+                notifyCnt.Dispose();
                 if (!interAvailable)
                     DownloadWithProgress(notifications, "http://localhost:19872/inter", 
                         "Inter", Path.Join(fontDir, $"TempFontInter{Random.Shared.GetHexString(16)}.zip"), (path) => {
@@ -841,10 +911,10 @@ public static class Program
                         });
 
             });
-            var no = new Button(buttons, "No", notifyCnt.Destroy);
+            var no = new Button(buttons, "No", notifyCnt.Dispose);
             
-            ok.Place(PlacementConfig.Fast);
-            no.Place(PlacementConfig.Fast);
+            ok.Place(PlacementConfig.Auto);
+            no.Place(PlacementConfig.Auto);
             
             notifications.NotifyWidget(notifyCnt);
         }
@@ -861,7 +931,7 @@ public static class Program
     {
         var downloadCnt = new Container(notifications, counter: true);
         var lbl = new Label(downloadCnt, $"{title} Starting...", backgroundColor:SKColors.Transparent);
-        lbl.Place(PlacementConfig.Fast);
+        lbl.Place(PlacementConfig.Auto);
         var pb = new Progressbar(downloadCnt);
         pb.Place(new PlacementConfig(PlacementValue.Auto(), PlacementValue.Auto(), PlacementValue.Relative(1f), PlacementValue.Fixed(10)));
                 

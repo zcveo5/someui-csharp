@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Numerics;
 using SkiaSharp;
 
 namespace someui;
@@ -12,6 +13,11 @@ public static class FontManager
 
     public static void Find(string familyName, out SKTypeface? value)
     {
+        if (_typefaceCache.TryGetValue(familyName, out var valFound))
+        {
+            value = valFound;
+            return;
+        }
         value = null;
         if (FontLookup.Count > 0)
         {
@@ -76,16 +82,15 @@ public class Label : SceneWidget
 
     public float TextPadding = 4f;
 
-    private float _textHeight = 0;
-    private float _textWidth  = 0;
-    private float _textOffsetX = 0;
-    private float _textOffsetY = 0;
+    private float _textHeight;
+    private float _textWidth;
+    private float _textOffsetX;
+    private float _textOffsetY;
     
     public Label(BaseWidget parent, string text, string fontFamily = "Inter", int fontSize = 14, SKTypeface? typeface = null, 
         SKFont? font = null, SKColor? textColor = null, SKColor? backgroundColor = null) : base(parent)
     {
         ChildrenPlacementConfig.Propagate = false;
-        Debug = true;        
         _textPaint = new SKPaint {Color = textColor ?? SKColors.White};
         BackgroundPaint = new SKPaint { Color = backgroundColor ?? SKColors.Gray };
         _typeface = typeface 
@@ -96,7 +101,20 @@ public class Label : SceneWidget
         Text = text;
         
         RebuildBlob();
+
+        CurrentSizeHint = LabelSizeHint;
+
+        OnDispose += () =>
+        {
+            _font.Dispose();
+            _textPaint.Dispose();
+            BackgroundPaint.Dispose();
+            foreach (var blob in _blobs)
+                blob.Blob.Dispose();
+        };
     }
+
+    public Vector2 LabelSizeHint() => new(_textWidth + TextPadding * 2f, _textHeight + TextPadding * 2f);
 
     private void UpdateText()
     {
@@ -162,22 +180,14 @@ public class Label : SceneWidget
         {
             _textWidth = 0f;
             _textHeight = 0f;
-            SetSize(TextPadding * 2f, lineHeight + TextPadding * 2f);
             return;
         }
     
         _textWidth = maxLineWidth;
         _textHeight = lineHeight * _blobs.Count;
-    
-        float formattedWidth = _textWidth + TextPadding * 2f;
-        float formattedHeight = _textHeight + TextPadding * 2f;
-    
-        // Начало блока текста внутри виджета с учётом отступа
+        
         _textOffsetX = TextPadding;
-        // Первая базовая линия: отступ сверху + (-Ascent)
         _textOffsetY = TextPadding - metrics.Ascent;
-    
-        SetSize(formattedWidth, formattedHeight);
     }
 
     protected virtual void DrawSelfBackdrop(SKCanvas ctx)
