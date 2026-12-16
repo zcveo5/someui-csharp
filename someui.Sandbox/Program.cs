@@ -165,7 +165,6 @@ class Img : SceneWidget
             _pitchAnimator.Start(_pitch, 0f);
         };
         MouseEvents.OnLeftButtonPress += (_, _) => SetTarget();
-        MouseEvents.OnLeftButtonRelease += (_, _) => Expand();
 
         OnDispose += () =>
         {
@@ -220,28 +219,6 @@ class Img : SceneWidget
         );
 
         return SKImage.FromBitmap(resizedBmp);
-    }
-
-    private void Expand()
-    {
-        SetTarget();
-        if (Parent == null || _oldParent == null) return;
-        _isExpanded = !_isExpanded;
-        _image = _isExpanded ? _imageFull : _imageSmall;
-        if (_isExpanded)
-        {
-            ZIndex = 999;
-            SetParent(Window);
-            Place(PlacementConfig.FullParent);
-        }
-        else
-        {
-            ZIndex = _oldParent.ZIndex + 1;
-            SetActualSizes(0, 0, 200, 200);
-            SetParent(_oldParent);
-        }
-
-        SetTarget();
     }
     
     private void UpdateLookAtCursor(float x, float y)
@@ -316,6 +293,11 @@ class Img : SceneWidget
 
         ctx.DrawImage(_image, new SKRect(0, 0, drawRect.Width, drawRect.Height), SKSamplingOptions.Default);
         ctx.Restore();
+    }
+
+    public override string? GetDebugString()
+    {
+        return base.GetDebugString() ?? "" + $"\nIsFull: {_image == _imageFull}\nFullSize: {_imageFull?.Width}x{_imageFull?.Height}\nSmallSize: {_imageSmall?.Width}x{_imageSmall?.Height}";
     }
 }
 
@@ -681,10 +663,18 @@ public static class Program
             var lbl1 = new Img(cnt, imgPath, maxSize);
             lbl1.Tags.Add("LoadedImage");
             lbl1.SetActualSizes(0, 0,200, 200);
-            var lblMenu = new MenuContainer(menuWindow.Widget, SKColors.Wheat, SKColors.Black, rootWindow.Window);
-            var lblInMenu = new Label(lblMenu, imgPath, textColor:SKColors.Black, backgroundColor:SKColors.Transparent);
-            lblInMenu.Place(PlacementConfig.Auto);
-            AssignMenu(lbl1, lblMenu, rootWindow.Window, menuWindow.Window);
+            lbl1.Menu.Add(() => [new ContextMenuItem(imgPath), 
+                new ContextMenuItem("Delete", () =>
+            {
+                File.Delete(imgPath);
+                ReloadImages(cnt, maxSize);
+            }),
+                new ContextMenuItem("Duplicate", () =>
+                {
+                    File.Copy(imgPath, $"{imgPath}{Random.Shared.GetHexString(12)}.{ext}");
+                    ReloadImages(cnt, maxSize);
+                })
+            ]);
         }
         cnt.InvalidateScene();
     }
@@ -735,13 +725,8 @@ public static class Program
         
         FontManager.FontLookup.Add(fontDir);
         
-        var wnd1 = Window.MakeWithRootWidget("MetalTest",1000, 800, optionsExtend: (ops) =>
-        {
-            ops.API = new GraphicsAPI(ContextAPI.None, new APIVersion());
-            return ops;
-        },  surfaceBridge: (wnd, p) => new MetalSurfaceBridge(wnd.GetWindow().Native!.Cocoa!.Value, p));
+        var wnd1 = Window.MakeWithRootWidget("MetalTest",1000, 800);
         rootWindow = wnd1; 
-        rootWindow.Window.AddBehavior(new WindowDebugBehavior());
         var wndMenu = Window.MakeWithRootWidget("Menu", optionsExtend: (ops) =>
         {
             ops.API = new GraphicsAPI(ContextAPI.None, new APIVersion());
@@ -757,7 +742,10 @@ public static class Program
         wndMenu.Window.Propagate = true;
         wnd1.Window.Propagate = false;
         wnd1.Window.GetWindow().FileDrop += OverlayAddFile;
-
+        
+        rootWindow.Window.AddBehavior(new WindowDebugBehavior());
+        
+        
         var wndControls = new BlurCnt(wnd1.Widget, SKColors.Gray.WithAlpha(127), 30)
         {
             Enabled = false
@@ -832,11 +820,14 @@ public static class Program
         notifications.NotifyText("Shift+Esc+Q - Image controls");
         wnd1.Window.CallAfter(() => cnt.RebuildScene(), 0.4f);
 
-        FontManager.Find("Inter", out var interTf);
-        FontManager.Find("JetBrainsMono", out var jbMonoTf);
+        FontManager.Find("Inter", out var interTf, false);
+        FontManager.Find("JetBrainsMono", out var jbMonoTf, false);
         
         var interAvailable = interTf != null;
         var jbMonoAvailable = jbMonoTf != null;
+        
+        interTf?.Dispose();
+        jbMonoTf?.Dispose();
 
         if (!interAvailable || !jbMonoAvailable)
         {

@@ -1,5 +1,6 @@
 namespace someui.Sandbox;
 
+public class RestartLauncherException : Exception;
 public static class Launcher
 {
     public static void Main(string[] args)
@@ -9,6 +10,8 @@ public static class Launcher
             Console.WriteLine("Configuration not specified");
             return;
         }
+        
+        Console.WriteLine($"Start [{string.Join(", ", args)}]");
         
         var test = args[0];
         
@@ -22,6 +25,9 @@ public static class Launcher
                 break;
             case "Test":
                 Program2.Main2(args);
+                break;
+            case "test2":
+                Test2.Main3(args);
                 break;
             default:
                 Console.WriteLine($"Unknown config: {test}");

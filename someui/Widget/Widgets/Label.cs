@@ -5,48 +5,6 @@ using SkiaSharp;
 
 namespace someui;
 
-public static class FontManager
-{
-    private static Dictionary<string, SKTypeface> _typefaceCache = new();
-
-    public static List<string> FontLookup = new();
-
-    public static void Find(string familyName, out SKTypeface? value)
-    {
-        if (_typefaceCache.TryGetValue(familyName, out var valFound))
-        {
-            value = valFound;
-            return;
-        }
-        value = null;
-        if (FontLookup.Count > 0)
-        {
-            foreach (var dir in FontLookup)
-            {
-                var pth = Path.Join(dir, $"{familyName}.ttf");
-                value = SKTypeface.FromFile(pth);
-                //Console.WriteLine($"[FontLoad]: lookup {dir}, is loaded: {value != null}");
-            }
-        }
-        
-        if (value == null) return;
-        _typefaceCache[familyName] = value;
-    }
-
-    public static SKTypeface GetFromFamilyName(string familyName)
-    {
-        Find(familyName, out var created);
-        
-        if (_typefaceCache.TryGetValue(familyName, out var value))
-            return value;
-
-        if (created == null) return SKTypeface.Default;
-        _typefaceCache[familyName] = created;
-        return created;
-    }
-    
-}
-
 public struct Paddings(float left, float top, float right, float bottom)
 {
     public float Left = left;
@@ -59,6 +17,21 @@ public struct BakedTextblob(SKTextBlob blob, SKRect bounds)
 {
     public SKTextBlob Blob = blob;
     public SKRect Bounds = bounds;
+}
+
+
+public enum TextVAlign : int
+{
+    Left = 0,
+    Center = 1,
+    Right = 2
+}
+
+public enum TextHAlign : int
+{
+    Top = 0,
+    Center = 1,
+    Bottom = 2
 }
 
 public class Label : SceneWidget
@@ -74,7 +47,6 @@ public class Label : SceneWidget
     } = "";
 
     private List<BakedTextblob> _blobs = new();
-    private readonly SKTypeface _typeface;
     private readonly SKFont _font;
     private readonly SKPaint _textPaint;
     protected readonly SKPaint BackgroundPaint;
@@ -84,19 +56,62 @@ public class Label : SceneWidget
 
     private float _textHeight;
     private float _textWidth;
+    private float _rawTextOffsetY;
+
     private float _textOffsetX;
     private float _textOffsetY;
-    
-    public Label(BaseWidget parent, string text, string fontFamily = "Inter", int fontSize = 14, SKTypeface? typeface = null, 
-        SKFont? font = null, SKColor? textColor = null, SKColor? backgroundColor = null) : base(parent)
+
+    public static bool OverrideToSimple = false;
+
+    public TextVAlign VertAlign
     {
+        get;
+        set
+        {
+            field = value;
+            RebuildAlign();
+        }
+    }
+
+    public TextHAlign HoriAlign
+    {
+        get;
+        set
+        {
+            field = value;
+            RebuildAlign();
+        }
+    }
+
+    public readonly int FontSize;
+    
+    public float LineSize()
+    {
+        if (_blobs.Count == 0) return FontSize * 1.5f;
+        _font.GetFontMetrics(out var metrics);
+        return MathF.Round( metrics.Descent - metrics.Ascent + metrics.Leading);
+    }
+    
+    public Label(BaseWidget parent, string text, string fontFamily = "Default", int fontSize = 14, SKTypeface? typeface = null, 
+        SKFont? font = null, SKColor? textColor = null, SKColor? backgroundColor = null, 
+        TextVAlign vertAlign = TextVAlign.Left, TextHAlign horiAlign = TextHAlign.Top) : base(parent)
+    {
+        FontSize = fontSize;
+        VertAlign = vertAlign;
+        HoriAlign = horiAlign;
+        
         ChildrenPlacementConfig.Propagate = false;
         _textPaint = new SKPaint {Color = textColor ?? SKColors.White};
         BackgroundPaint = new SKPaint { Color = backgroundColor ?? SKColors.Gray };
-        _typeface = typeface 
-                    ?? FontManager.GetFromFamilyName(fontFamily);
 
-        _font = font ?? new SKFont(_typeface, fontSize) { Edging = SKFontEdging.SubpixelAntialias, Hinting = SKFontHinting.Normal, Subpixel = true, LinearMetrics = true};
+        var realTf = typeface ?? FontManager.GetFromFamilyName(fontFamily);
+        _font = new SKFont(realTf, fontSize)
+        {
+            Edging = SKFontEdging.Antialias,
+            Subpixel = true,
+            Hinting = SKFontHinting.Slight,
+            LinearMetrics = true
+        };
 
         Text = text;
         
@@ -106,12 +121,15 @@ public class Label : SceneWidget
 
         OnDispose += () =>
         {
-            _font.Dispose();
+            if (_font != WidgetStatic.DebugFont)
+                _font.Dispose();
             _textPaint.Dispose();
             BackgroundPaint.Dispose();
             foreach (var blob in _blobs)
                 blob.Blob.Dispose();
         };
+
+        OnActualSet += RebuildAlign;
     }
 
     public Vector2 LabelSizeHint() => new(_textWidth + TextPadding * 2f, _textHeight + TextPadding * 2f);
@@ -119,6 +137,7 @@ public class Label : SceneWidget
     private void UpdateText()
     {
         _dirtyBlob = true;
+        RebuildBlob();
         RealWindow?.Invalidate();
     }
     
@@ -130,6 +149,7 @@ public class Label : SceneWidget
     
     public void SetBackgroundColor(SKColor newColor)
     {
+        if (!Alive) return;
         BackgroundPaint.Color = newColor;
         RealWindow?.Invalidate();
     }
@@ -186,8 +206,26 @@ public class Label : SceneWidget
         _textWidth = maxLineWidth;
         _textHeight = lineHeight * _blobs.Count;
         
-        _textOffsetX = TextPadding;
-        _textOffsetY = TextPadding - metrics.Ascent;
+        _rawTextOffsetY = -metrics.Ascent;
+    }
+
+    private void RebuildAlign()
+    {
+        _textOffsetX = VertAlign switch
+        {
+            TextVAlign.Left => TextPadding,
+            TextVAlign.Center => ActualWidth / 2 - _textWidth / 2,
+            TextVAlign.Right => ActualWidth - _textWidth,
+            _ => _textOffsetX
+        };
+        
+        _textOffsetY = HoriAlign switch
+        {
+            TextHAlign.Top => TextPadding,
+            TextHAlign.Center => ActualHeight / 2 - _textHeight / 2,
+            TextHAlign.Bottom => ActualHeight - _textHeight,
+            _ => _textOffsetY
+        };
     }
 
     protected virtual void DrawSelfBackdrop(SKCanvas ctx)
@@ -196,10 +234,15 @@ public class Label : SceneWidget
         ctx.DrawRect(targetRect, BackgroundPaint);
     }
 
+    public static bool DeepDebug = false;
+    private string blobsPosition;
+
     protected override void DrawContent(SKCanvas ctx, SKSurface surface)
     {
         if (_dirtyBlob)
             RebuildBlob();
+        if (DeepDebug)
+            blobsPosition = $"\nBLOB DEBUG : ";
 
         DrawSelfBackdrop(ctx);
 
@@ -211,20 +254,44 @@ public class Label : SceneWidget
         if (lineHeight <= 0f)
             lineHeight = _font.Size * 1.2f;
 
-        for (int i = 0; i < _blobs.Count; i++)
+        if (!OverrideToSimple)
         {
-            var item = _blobs[i];
-            // Центрируем строку по ширине внутри области с padding
-            //float innerWidth = Math.Max(0f, ActualWidth - TextPadding * 2f);
-            //float lineX = TextPadding + (innerWidth - item.Bounds.Width) * 0.5f - item.Bounds.Left;
-            float baselineY = _textOffsetY + i * lineHeight;
+            for (int i = 0; i < _blobs.Count; i++)
+            {
+                var item = _blobs[i];
+                // Центрируем строку по ширине внутри области с padding
+                //float innerWidth = Math.Max(0f, ActualWidth - TextPadding * 2f);
+                //float lineX = TextPadding + (innerWidth - item.Bounds.Width) * 0.5f - item.Bounds.Left;
+                float baselineY = _rawTextOffsetY + i * lineHeight;
 
-            ctx.DrawText(item.Blob, TextPadding, baselineY, _textPaint);
+                var x = MathF.Round(_textOffsetX);
+                var y = MathF.Round(baselineY + _textOffsetY);
+
+                ctx.DrawText(item.Blob, x, y, _textPaint);
+
+                if (DeepDebug)
+                    blobsPosition += $"\n{i}: {x}x{y}";
+            }
+        }
+        else
+        {
+            var c = 0;
+            foreach (var line in Text.Split("\n"))
+            {
+                float baselineY = _rawTextOffsetY + c * lineHeight;
+
+                var x = MathF.Round(_textOffsetX);
+                var y = MathF.Round(baselineY + _textOffsetY);
+                
+                ctx.DrawText(line, x, y, WidgetStatic.DebugFont, _textPaint);
+                c++;
+            }
         }
     }
 
     public override string? GetDebugString()
     {
-        return (base.GetDebugString() ?? "") + $"Text: \"{Text}\"\nFont: {_font.Typeface.FamilyName}\nFSize: {_font.Size}\nBG: {BgColor}\nFG (Text): {TextColor}\n";
+        if (!Alive) return "Destroyed";
+        return (base.GetDebugString() ?? "") + $"Text: \"{Text}\"\nFont: {_font.Typeface.FamilyName}\nFSize: {_font.Size}\nBG: {BgColor}\nFG (Text): {TextColor}" + (DeepDebug ? blobsPosition : "");
     }
 }

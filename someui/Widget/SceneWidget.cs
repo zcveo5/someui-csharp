@@ -31,12 +31,29 @@ public struct PlacementValue(PlacementType type, float value = 0)
         => new(PlacementType.Relative, value);
 }
 
-public struct PlacementConfig(PlacementValue x, PlacementValue y, PlacementValue width, PlacementValue height)
+public enum HoriAnchor : int
+{
+    Left = 0,
+    Center = 1,
+    Right = 2
+}
+
+public enum VertAnchor : int
+{
+    Top = 0,
+    Center = 1,
+    Bottom = 2
+}
+
+public struct PlacementConfig(PlacementValue x, PlacementValue y, PlacementValue width, PlacementValue height, HoriAnchor horiAnchor = HoriAnchor.Left, VertAnchor vertAnchor = VertAnchor.Top)
 {
     public PlacementValue X = x;
     public PlacementValue Y = y;
     public PlacementValue Width = width;
     public PlacementValue Height = height;
+
+    public HoriAnchor HoriAnchor = horiAnchor;
+    public VertAnchor VertAnchor = vertAnchor;
 
     public static PlacementConfig MakeSize(PlacementValue width, PlacementValue height)
     {
@@ -91,32 +108,6 @@ public struct ChildrenPlacementConfig()
     public Margins Margins = new Margins {};
     public bool Propagate = true;
 }
-
-
-// internal enum DebugElementType
-// {
-//     Text = 0,
-//     Point = 1,
-//     Line = 2
-// }
-// 
-// 
-// internal struct DebugElement(DebugElementType type, float x, float y, SKColor color, string text="", float x1 = 0, float y1 = 0)
-// {
-//     public DebugElementType Type = type;
-//     public float X = x;
-//     public float Y = y;
-//     public SKColor Color = color;
-//     
-//     // Options
-//     
-//     // Only for Text type
-//     public string Text = text; 
-//     
-//     // Only for Line type
-//     public float X1 = x1;
-//     public float Y1 = y1;
-// }
   
 public class SceneWidget : BaseWidget
 {
@@ -129,13 +120,25 @@ public class SceneWidget : BaseWidget
             InvalidateScene();
         }
     } = 0;
-    
+
+    public int LastSceneOrder
+    {
+        get
+        {
+            field++;
+            return field;
+        }
+    }
+
     public SceneWidget(BaseWidget? parent, Window? realWindow = null) : base(parent, realWindow)
     {
         OnResize += InvalidateScene;
         OnRepos += InvalidateScene;
         OnDispose += InvalidateScene;
         InvalidateScene();
+
+        if (parent is SceneWidget widget)
+            SceneOrder = widget.LastSceneOrder;
     }
 
     public PlacementConfig PlacementConfig = PlacementConfig.Relative(0f, 0f, 0f, 0f);
@@ -149,9 +152,10 @@ public class SceneWidget : BaseWidget
     public IEnumerable<SceneWidget> SceneChildren
         => Children.Cast<SceneWidget>();
 
-    public void Place(PlacementConfig config)
+    public void Place(PlacementConfig? config = null)
     {
-        PlacementConfig = config;
+        if (config is not null)
+            PlacementConfig = config.Value;
         InvalidateScene();
     }
 
@@ -160,9 +164,8 @@ public class SceneWidget : BaseWidget
 
     public virtual (float?, float?, float, float, float) ResolvePlace(SceneWidget child, float auto)
     {
-        var childrenConfig = ChildrenPlacementConfig;
-        var availableWidth = ActualWidth - childrenConfig.Margins.Left - childrenConfig.Margins.Right;
-        var availableHeight = ActualHeight - childrenConfig.Margins.Top - childrenConfig.Margins.Bottom;
+        var availableWidth = ActualWidth - ChildrenPlacementConfig.Margins.Left - ChildrenPlacementConfig.Margins.Right;
+        var availableHeight = ActualHeight - ChildrenPlacementConfig.Margins.Top - ChildrenPlacementConfig.Margins.Bottom;
         
         var placement = child.PlacementConfig;
         float? x = null;
@@ -218,14 +221,28 @@ public class SceneWidget : BaseWidget
                 if (placement.X.Type == PlacementType.Auto &&
                     ChildrenPlacementConfig.ChildDirection == Direction.Row)
                 {
-                    x = auto;
-                    auto += width + ChildrenPlacementConfig.Gap;
+                    if (placement.HoriAnchor != HoriAnchor.Left)
+                    {
+                        x = placement.HoriAnchor switch
+                        {
+                            HoriAnchor.Center => ActualWidth / 2 - width / 2,
+                            HoriAnchor.Right => ActualWidth - width,
+                            _ => 0
+                        };
+                    }
+                    else
+                    {
+                        x = auto;
+                        auto += width + ChildrenPlacementConfig.Gap;
+                    }
+                }
+                else
+                {
+                    x = 0;
                 }
                 break;
             }
         }
-        
-        x += childrenConfig.Margins.Left;
         
         switch (placement.Y.Type)
         {
@@ -245,30 +262,40 @@ public class SceneWidget : BaseWidget
             default:
             {
                 if (placement.Y.Type == PlacementType.Auto &&
-                    ChildrenPlacementConfig.ChildDirection == Direction.Column)
+                    ChildrenPlacementConfig.ChildDirection == Direction.Column &&
+                    placement.VertAnchor == VertAnchor.Top)
                 {
                     y = auto;
                     auto += height + ChildrenPlacementConfig.Gap;
+                } else if (placement.VertAnchor != VertAnchor.Top)
+                {
+                    y = placement.VertAnchor switch
+                    {
+                        VertAnchor.Center => ActualHeight / 2 - height / 2,
+                        VertAnchor.Bottom => ActualHeight - height,
+                        _ => 0
+                    };
+                    
                 }
                 break;
             }
         }
         
-        y += childrenConfig.Margins.Top;
+        //Console.WriteLine($"Id: {Id} -> {child.Id} {this} {child}: {x} {y} {width} {height} {ActualWidth} {ActualHeight}");
 
-        return (x, y, width, height, auto);
+        return (x + ChildrenPlacementConfig.Margins.Left, y + ChildrenPlacementConfig.Margins.Top, width, height, auto);
     }
 
     public virtual void Measure()
     {
-        float childrenTotalWidth = 0;
-        float childrenTotalHeight = 0;
+        float childrenTotalWidth = ChildrenPlacementConfig.Margins.Left + ChildrenPlacementConfig.Margins.Right;
+        float childrenTotalHeight = ChildrenPlacementConfig.Margins.Top + ChildrenPlacementConfig.Margins.Bottom;
 
         //Console.WriteLine($"{this} Measure!");
         
         foreach (var child in SceneChildren)
         {
-            if (!child.Enabled) continue;            
+            if (!child.RealEnabled()) continue;            
             if (ChildrenPlacementConfig.Propagate)
                 child.Measure();
             
@@ -311,8 +338,7 @@ public class SceneWidget : BaseWidget
             return;
     
         _dirtySelf = true;
-    
-        // 1. Поднимаем флаг по предкам вверх до окна, не меняя их _dirtySelf
+        
         var current = Parent as SceneWidget;
         while (current != null)
         {
@@ -373,12 +399,11 @@ public class SceneWidget : BaseWidget
                 var targetY = ny ?? child.ActualY;
                 bool geometryChanged = targetX != child.ActualX || targetY != child.ActualY ||
                                        nw != child.ActualWidth || nh != child.ActualHeight;
+                
+                Console.WriteLine($"{child}: {targetX} {nx == null} {ChildrenPlacementConfig.Margins.Left}");
     
-                child.SetActualSizes(targetX, targetY, nw, nh);
-    
-                // 2. Пробрасываем грязное состояние ВНИЗ детям, если:
-                // - у самого ребёнка изменились размеры/позиция от родителя (geometryChanged), ИЛИ
-                // - текущий родитель сам перестраивался (selfNeedsRebuild)
+                child.SetActualSizes(MathF.Round(targetX), MathF.Round(targetY), MathF.Round(nw), MathF.Round(nh));
+                
                 bool passDirtyDown = geometryChanged || selfNeedsRebuild;
     
                 if (childHasDirtySubtree || passDirtyDown)

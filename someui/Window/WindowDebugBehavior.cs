@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using Silk.NET.Input;
 using SkiaSharp;
 
@@ -224,6 +226,7 @@ public class RectView : SceneWidget
         DrawLegendItem(ctx, ref curX, textBaseline, ParentColor, "Parent");
         DrawLegendItem(ctx, ref curX, textBaseline, DrawRectColor, "DrawRect");
         DrawLegendItem(ctx, ref curX, textBaseline, ClickableColor, "ClickableZone");
+        DrawLegendItem(ctx, ref curX, textBaseline, HintColor, "SizeHint");
     }
 
     private static void DrawLegendItem(
@@ -307,6 +310,10 @@ public class PropertyView : Container
                         btn.Place(PlacementConfig.Auto);
                     }
                 }
+                else
+                {
+                    new Label(_mouseEvents, $"Not exposable type for events: {Exposable.GetType().Name}").Place(PlacementConfig.Auto);
+                }
             }
         }
     }
@@ -364,47 +371,109 @@ public class PropertyView : Container
     }
 }
 
+public class TreeButton : Button
+{
+    public readonly BaseWidget Exposable;
+    public TreeButton(SceneWidget parent, Tree tree, BaseWidget exposable, Action command) : base(parent, "", command)
+    {
+        Exposable = exposable;
+        tree.Behavior.OnSelect += (wdg) => { ConfigColors(wdg == exposable ? 
+            SKColors.Gray.ColorMix(50f, SKColors.Blue) : SKColors.Gray); };
+        Text = $"<{exposable.GetType().Name} Id={exposable.Id} Name={exposable.Name} Tags=[{string.Join(", ", exposable.Tags)}]>";
+    }
+}
+
 
 public class Tree : SceneWidget
 {
-    private Container _header;
-    private Container _tree;
-    private BaseWidget _treeRoot;
-    private PropertyView? _propertyView;
+    private WindowCreateResult? _childWindow;
+    public Container TreeContainer { get; }
+
+    private readonly BaseWidget _treeRoot;
+    private readonly PropertyView? _propertyView;
 
     private bool _lazyScheduled = false;
 
     public event Action<BaseWidget> Select;
     public event Action<BaseWidget?>? SelectHover;
+
+    public readonly WindowDebugBehavior Behavior;
+
+    private SceneWidget header;
     
-    public Tree(SceneWidget parent, BaseWidget treeRoot, PropertyView? propertyView) : base(parent)
+    public Tree(SceneWidget parent, BaseWidget treeRoot, PropertyView? propertyView, WindowDebugBehavior behavior) : base(parent)
     {
+        Behavior = behavior;
         _propertyView = propertyView;
         _treeRoot = treeRoot;
-        _header = new Container(this, SKColors.Gray);
-        _header.Place(new PlacementConfig(
+        contentRoot = new SceneWidget(this);
+        header = new Container(contentRoot, SKColors.Gray);
+        header.Place(new PlacementConfig(
             PlacementValue.Fixed(0),
             PlacementValue.Auto(), 
             PlacementValue.Relative(1f), 
             PlacementValue.Auto()));
 
-        _tree = new Container(this, SKColors.Black) {Name = "TreeviewScrollable"};
-        _tree.Place(new PlacementConfig(
+        TreeContainer = new Container(contentRoot, SKColors.Black) {Name = "TreeviewScrollable"};
+        TreeContainer.Place(new PlacementConfig(
             PlacementValue.Fixed(0),
             PlacementValue.Auto(), 
             PlacementValue.Relative(1f), 
             PlacementValue.Relative(1f)));
-
-        _header.ChildrenPlacementConfig.ChildDirection = Direction.Row;
         
-        var lbl = new Label(_header, "Tree view");
+        contentRoot.Place(PlacementConfig.FullParent);
+
+        header.ChildrenPlacementConfig.ChildDirection = Direction.Row;
+        
+        var lbl = new Label(header, "Tree view");
         lbl.Place(PlacementConfig.Auto);
 
-        var btn = new Button(_header, "Update tree", Rebuild);
+        var btn = new Button(header, "Update tree", Rebuild);
         btn.Place(PlacementConfig.Auto);
         
-        _tree.Scrollable = true;
+        WindowDebugBehavior.MakeSwitch(header, "To window", SetOnWindowOrNot);
         
+        TreeContainer.Scrollable = true;
+        OnDispose += () => _childWindow?.Window.Dispose();
+    }
+
+    private SceneWidget contentRoot;
+    private bool _curState;
+    
+    private void SetOnWindowOrNot(bool v)
+    {
+        if (v == _curState) return;
+        EnsureWindow();
+        if (_childWindow == null) return;
+        if (v)
+        {
+            contentRoot.SetParent(_childWindow.Value.Widget);
+            _childWindow.Value.Window.SetPosition(
+                (int)(header.ActualGlobalX + RealWindow!.X),
+                (int)(header.ActualGlobalY + header.ActualHeight + RealWindow!.Y));
+            _childWindow.Value.Window.SetSize((int)contentRoot.ActualWidth, (int)(contentRoot.ActualHeight - header.ActualHeight));
+            _childWindow.Value.Window.Show();
+        }
+        else
+        {
+            contentRoot.SetParent(this);
+            _childWindow.Value.Window.Hide();
+        }
+        _curState = v;
+    }
+
+    private void EnsureWindow()
+    {
+        if (_childWindow != null) return;
+        _childWindow = someui.Window.MakeWithRootWidget($"Treeview for {RealWindow}");
+        _childWindow.Value.Window.Propagate = false;
+        _childWindow.Value.Window.Hide();
+        _childWindow.Value.Window.GetWindow().Closing += () =>
+        {
+            SetOnWindowOrNot(false);
+            _childWindow.Value.Window.GetWindow().IsClosing = false;
+            _childWindow.Value.Window.Hide();
+        };
     }
     
     private void Collect(BaseWidget root, Action<BaseWidget, int> create, int level = 1)
@@ -434,18 +503,17 @@ public class Tree : SceneWidget
     {
         if (_rebuildProcess) return;
         _rebuildProcess = true;
-        foreach (var child in new List<BaseWidget>(_tree.Children))
+        foreach (var child in new List<BaseWidget>(TreeContainer.Children))
         {
             child.Dispose();
         }
 
         void CreateFunc(BaseWidget wdg, int level)
         {
-            var lbl = new Button(_tree, $"<{wdg.GetType().Name} Id={wdg.Id} Name={wdg.Name} Tags=[{string.Join(", ", wdg.Tags)}]>", () =>
+            var lbl = new TreeButton(TreeContainer, this, wdg, () =>
             {
-                _propertyView?.Exposable = wdg;
-                Select?.Invoke(wdg);
-            }, fontFamily: "JetBrainsMono", backgroundIdleColor: wdg.RealEnabled() ? null: SKColors.Gray.WithAlpha(70));
+                Behavior.Select(wdg);
+            });
             lbl.MouseEvents.OnHoverEnter += (_, _) => SelectHover?.Invoke(wdg); 
             lbl.MouseEvents.OnHoverExit += (_, _) => SelectHover?.Invoke(null);
             lbl.Place(PlacementConfig.Auto);
@@ -548,6 +616,15 @@ public class WindowDebugBehavior : IWindowBehavior
         canvas.DrawRect(_selected.AbsoluteClipRect, WidgetStatic.HalfRedDebugPaint);
         canvas.DrawRect(_selected.AbsoluteClipRect, WidgetStatic.RedStrokeDebugPaint);
     }
+
+    public event Action<BaseWidget>? OnSelect;
+
+
+    public void Select(BaseWidget widget)
+    {
+        _propertyView?.Exposable = widget;
+        OnSelect?.Invoke(widget);
+    }
     
     public void OnAttach(Window window)
     {
@@ -568,54 +645,32 @@ public class WindowDebugBehavior : IWindowBehavior
         _debugContentPager.Content.RealWindow = window;
         
         var treePage = _debugContentPager.CreatePage("Tree");
-        var settings = _debugContentPager.CreatePage("Settings");
+        var settings = _debugContentPager.CreatePage("Windows Settings & info");
 
-        var lbl = new Label(settings, "Enable DebugLogger.EnabledHover") {Name = "Debug_HoverDebugSettLabel"};
-        lbl.Place(PlacementConfig.Auto);
-        var switchDebugHover = new Switch(settings, (v) =>
-        {
-            DebugLogger.EnabledHover = v;
-            lbl.Text = $"Enable DebugLogger.EnabledHover {v}";
-        }) {Name = "Debug_HoverDebugSettSwitch"};
-        switchDebugHover.Place(PlacementConfig.Auto);
+        MakeSwitch(settings, "Enable DebugLogger.EnabledHover", (v) => DebugLogger.EnabledHover = v);
+
+        settings.Scrollable = true;
+
+        windowInfo = new Container(settings);
+        var tmp = PlacementConfig.Auto;
+        tmp.Width = PlacementValue.Relative(1f);
+        windowInfo.Place(tmp);
+
+        Window.OnCreate += MakeWindowInfo;
 
         foreach (var wnd in Window.Windows)
         {
-            var lbl1 = new Label(settings, $"---{wnd}---\nContext: {wnd.SurfaceBridge.GetType()}\nIsGpu SB: {wnd.SurfaceBridge.IsGPU()}\nIsEachFrameCall SB: {wnd.SurfaceBridge.IsEachFrameCall()}\nDebug") {Name = $"Debug_DebugEnableLabel--{wnd}"};
-            lbl1.Place(PlacementConfig.Auto);
-            var switchDebug = new Switch(settings, (v) =>
-            {
-                wnd.Debug = v;
-            }) {Name = $"Debug_DebugEnableSwitch--{wnd}"};
-            switchDebug.Place(PlacementConfig.Auto);
-            
-            if (wnd.SurfaceBridge.IsGPU()) 
-            { 
-                var cleanupBtn = new Button(settings, "PurgeUnlockedResources", () =>
-                {
-                    wnd.SurfaceBridge.GetContext()?.PurgeUnlockedResources(false);
-                });
-                cleanupBtn.Place(PlacementConfig.Auto);
-                var cleanup1Btn = new Button(settings, "PurgeResources (!)", () =>
-                {
-                    wnd.SurfaceBridge.GetContext()?.PurgeResources();
-                });
-                cleanup1Btn.Place(PlacementConfig.Auto);
-                var cleanup2Btn = new Button(settings, "SkiaSharp.SKGraphics.PurgeAllCaches",
-                    SKGraphics.PurgeAllCaches);
-                cleanup2Btn.Place(PlacementConfig.Auto);
-            }
+            MakeWindowInfo(wnd);
         }
         
-        var cleanup3Btn = new Button(settings, "Collect GC",
-            GC.Collect);
-        cleanup3Btn.Place(PlacementConfig.Auto);
+        MakeSwitch(settings, "Label Simple OW", (b) => Label.OverrideToSimple = b, description:"- Always fallback to SKFont from SKTypeface.Default with size 14\n- Draw Text without SKTextBlob");
+        MakeSwitch(settings, "Label DeepDebug (blobs rel pos)", (b) => Label.DeepDebug = b);
 
         window.Render += DrawHighlight;
         
         _propertyView = new PropertyView(_debugContentRoot, oldRootWidget) {Name = $"Debug_DebugPropView"};
         _propertyView.Place(PlacementConfig.Relative(0f, 0.7f, 1f, 0.3f));
-        _tree = new Tree(treePage, _realRoot, _propertyView) {Name = "Debug_Treeview"};
+        _tree = new Tree(treePage, _realRoot, _propertyView, this) {Name = "Debug_Treeview"};
         _tree.Place(PlacementConfig.FullParent);
         _tree.SelectHover += (wdg) =>
         {
@@ -625,7 +680,7 @@ public class WindowDebugBehavior : IWindowBehavior
         _tree.LazyRebuild();
         _widnowContent.OnSceneRebuild += _tree.LazyRebuild;
 
-        _expanded = false;
+        _expanded = true;
 
         window.KeyboardPress += (kb, key) =>
         {
@@ -633,16 +688,171 @@ public class WindowDebugBehavior : IWindowBehavior
                 _expanded = !_expanded;
         };
 
-        var gcStats = _debugContentPager.CreatePage("Memory");
-        var gcStatsLbl = new Label(gcStats, "");
-        gcStatsLbl.Place(PlacementConfig.FullParent);
+        var gcStats = _debugContentPager.CreatePage("Resources");
+        gcStats.Scrollable = true;
+        
+        var cleanup3Btn = new Button(gcStats, "Collect GC",
+            GC.Collect);
+        cleanup3Btn.Place(PlacementConfig.Auto);
 
-        void UpdateGcStats()
+        var fontsCache = new Label(gcStats, "", fontFamily:"JetBrainsMono");
+        fontsCache.Place(PlacementConfig.Auto);
+
+        void UpdateText()
         {
-            gcStatsLbl.Text = "";
-            window.CallAfter(UpdateGcStats, 1f);
+            var totalText = "";
+            var maxKeyLen = Math.Max(8, FontManager.TypefaceCache.Select(pair => pair.Key.Length).Prepend(0).Max());
+            totalText += "StoredAs" + new string(' ',  maxKeyLen - 8) + " : RealName";
+            foreach (var pair in FontManager.TypefaceCache)
+                totalText += $"\n{pair.Key}" + new string(' ', maxKeyLen - pair.Key.Length) + $" : {pair.Value.FamilyName}";
+            totalText += $"\nLength: {FontManager.TypefaceCache.Count}";
+            
+            fontsCache.Text = totalText;
         }
-        UpdateGcStats();
+        
+        UpdateText();
+
+        new Button(gcStats, "Update", UpdateText).Place(PlacementConfig.Auto);
+        
+        new Label(gcStats, "Assembly font avail", vertAlign: TextVAlign.Center, horiAlign: TextHAlign.Center)
+            .Place(PlacementConfig.Auto);
+
+        var fontResourceNames = new List<string>();
+
+        if (!RuntimeFeature.IsDynamicCodeSupported)
+        {
+            // В NativeAOT без dynamic code можно глянуть хотя бы текущую сборку (или заданный список сборок),
+            // без полного сканирования всех загруженных в AppDomain сборок через рефлексию.
+            CollectFontResources(typeof(FontManager).Assembly, fontResourceNames);
+        }
+        else
+        {
+            foreach (var assembly in AppDomain.CurrentDomain.GetAssemblies())
+            {
+                if (assembly.IsDynamic)
+                    continue;
+
+                CollectFontResources(assembly, fontResourceNames);
+            }
+        }
+        
+        new Label(gcStats, string.Join("\n", fontResourceNames) + $"\nLen: {fontResourceNames.Count}", vertAlign: TextVAlign.Center, horiAlign: TextHAlign.Center)
+            .Place(PlacementConfig.Auto);
+
+        window.OnClick += (e) =>
+        {
+            if (e.Caught == null || e.IsPress || e.Button != MouseButton.Right) return;
+            var menu = e.Caught.AssembleMenu();
+            menu.Add(new ContextMenuItem("Inspect",
+                () =>
+                {
+                    Select(e.Caught);
+                    foreach (var wdg in _tree.TreeContainer.Children)
+                    {
+                        if (wdg is not TreeButton treeButton || treeButton.Exposable.Id != e.Caught.Id) continue;
+                        Console.WriteLine($"Selected from Inspect menu {wdg}");
+                        _tree.TreeContainer.ScrollBehaviour?.ScrollToWidget(wdg);
+                    }
+                }));
+            window.ContextMenu?.Show(e.Pos.X, e.Pos.Y, menu);
+        };
+        
+        return;
+
+        static void CollectFontResources(Assembly assembly, List<string> target)
+        {
+            try
+            {
+                foreach (string name in assembly.GetManifestResourceNames())
+                {
+                    if (name.EndsWith(".ttf", StringComparison.OrdinalIgnoreCase) ||
+                        name.EndsWith(".otf", StringComparison.OrdinalIgnoreCase) ||
+                        name.StartsWith("Fonts.", StringComparison.OrdinalIgnoreCase))
+                    {
+                        target.Add($"{assembly.GetName().Name}: {name}");
+                    }
+                }
+            }
+            catch (NotSupportedException)
+            {
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[FontDebug] Failed to inspect assembly '{assembly.GetName().Name}': {ex.Message}");
+            }
+        }
+    }
+
+    private Container windowInfo;
+
+    private void MakeWindowInfo(Window wnd)
+    {
+        var fbSize = wnd.GetWindow().FramebufferSize;
+
+        var container = new Container(windowInfo) {Enabled = false};
+        wnd.OnDispose += container.Dispose;
+        container.Place(PlacementConfig.Auto);
+        var extBtn = new Button(windowInfo, $"{wnd}", () => container.Enabled = !container.Enabled) { VertAlign = TextVAlign.Center, HoriAlign = TextHAlign.Center, SceneOrder = container.SceneOrder - 1};
+        extBtn.Place(new PlacementConfig(PlacementValue.Auto(),PlacementValue.Auto(), PlacementValue.Relative(1f), PlacementValue.Auto()));
+        var lbl1 = new Label(container, $"Context: {wnd.SurfaceBridge.GetType()}" +
+                                        $"\nIsGpu SB: {wnd.SurfaceBridge.IsGPU()}" +
+                                        $"\nIsEachFrameCall SB: {wnd.SurfaceBridge.IsEachFrameCall()}" +
+                                        $"\nWindow size: {wnd.Width}x{wnd.Height}" +
+                                        $"\nFB size: {fbSize.X}x{fbSize.Y}" +
+                                        $"\nScaling: {wnd.ScalingX}x{wnd.ScalingY}" + 
+                                        $"\nSkia clip bounds: {wnd.Surface?.Canvas.DeviceClipBounds}"
+                                       ) {Name = $"Debug_DebugEnableLabel--{wnd}"};
+        lbl1.Place(PlacementConfig.Auto);
+        MakeSwitch(container, "Window Debug", (v) => wnd.Debug = v);
+        
+        if (wnd.SurfaceBridge.IsGPU()) 
+        { 
+            MakeButton(container, "PurgeUnlockedResources", () =>
+            {
+                wnd.SurfaceBridge.GetContext()?.PurgeUnlockedResources(false);
+            });
+            MakeButton(container, "PurgeResources", () =>
+            {
+                wnd.SurfaceBridge.GetContext()?.PurgeResources();
+            });
+            MakeButton(container, "SkiaSharp.SKGraphics.PurgeAllCaches", SKGraphics.PurgeAllCaches);
+        }
+        
+        var cb = (float dt) => { };
+        MakeSwitch(container, "Empty animation cb", (v) =>
+        {
+            if (v)
+                wnd.AnimationFrame += cb;
+            else
+                wnd.AnimationFrame -= cb;
+        });
+        MakeSwitch(container, "AnimateScroll", (b) => wnd.NeedAnimateScroll = b, wnd.NeedAnimateScroll);
+    }
+
+    public static void MakeSwitch(SceneWidget parent, string title, Action<bool> setter, bool initValue = false,
+        string description = "")
+    {
+        var container = new SceneWidget(parent);
+        container.ChildrenPlacementConfig.ChildDirection = Direction.Row;
+        container.Place(PlacementConfig.Auto);
+        var lbl = new Label(container, title);
+        if (description != "")
+            lbl.Menu.Add(() => [new ContextMenuItem(description)]);
+        lbl.Place(PlacementConfig.Auto);
+        var @switch = new Switch(container, setter, startState:initValue);
+        var lineSize = lbl.LineSize();
+        Console.WriteLine($"{lineSize} {lbl}");
+        @switch.SetSize(lineSize * 2, lineSize);
+        var cfg = PlacementConfig.Auto;
+        cfg.HoriAnchor = HoriAnchor.Right;
+        cfg.VertAnchor = VertAnchor.Center;
+        @switch.Place(cfg);
+    }
+
+    public static void MakeButton(SceneWidget parent, string name, Action command)
+    {
+        var btn = new Button(parent, name, command);
+        btn.Place(PlacementConfig.Auto);
     }
     
     public void BeforeSceneRebuild(Window window) {}

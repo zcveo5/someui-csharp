@@ -10,7 +10,7 @@ public static class WindowExtensions
         if (window.NativeHeaderless != null) return;
 
 #if WINDOWS
-        var bridge = new Win32Headerless(window.SilkWindow, null);
+        var bridge = new Win32Headerless(window.GetWindow(), null);
         window.NativeHeaderless = bridge;  
 #endif
     }

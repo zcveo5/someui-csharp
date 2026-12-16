@@ -179,4 +179,6 @@ public class MetalSurfaceBridge : ISurfaceBridge
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static extern void objc_msgSend_CGSize(IntPtr receiver, IntPtr selector, CGSize arg1);
 }
+#else
+public class MetalSurfaceBridge(Window window, SKSurfaceProperties p) : RasterSurfaceBridge(p);
 #endif

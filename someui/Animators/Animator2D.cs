@@ -1,11 +1,11 @@
 using System;
-using System.Numerics; // или ваш namespace с Vector2
+using System.Numerics;
 
 namespace someui.Animators;
 
 public sealed class Animator2D
 {
-    private readonly Window _window;
+    private Window _window;
     private readonly Action<Vector2> _valueCallback;
     private readonly float _smoothTime;
     private readonly float _maxSpeed;
@@ -23,12 +23,26 @@ public sealed class Animator2D
     public Vector2 Target => _target;
 
     public Animator2D(
-        Window wnd,
+        BaseWidget wdg,
         Action<Vector2> valueCallback,
         float smoothTime = 0.14f,
         float maxSpeed = float.PositiveInfinity,
         float epsilon = 0.01f)
     {
+        var wnd = wdg.RealWindow!;
+        wdg.OnWindowChange += nWnd =>
+        {
+            if (IsRunning)
+            {
+                Unsubscribe();
+                _window = nWnd;
+                EnsureSubscribed();
+            }
+            else
+            {
+                _window = nWnd;
+            }
+        };
         _window = wnd ?? throw new ArgumentNullException(nameof(wnd));
         _valueCallback = valueCallback ?? throw new ArgumentNullException(nameof(valueCallback));
         _smoothTime = smoothTime;
@@ -51,10 +65,7 @@ public sealed class Animator2D
 
         if (IsAtTarget())
         {
-            _current = _target;
-            _velocity = Vector2.Zero;
-            _isRunning = false;
-            Unsubscribe();
+            FinishAtTarget();
             _valueCallback(_current);
             _window.Invalidate();
             return;
@@ -66,6 +77,40 @@ public sealed class Animator2D
         if (immediateFirstTick)
         {
             _valueCallback(_current);
+        }
+    }
+
+    public void SetTarget(Vector2 target)
+    {
+        _target = target;
+        EnsureSubscribed();
+
+        if (IsAtTarget())
+        {
+            FinishAtTarget();
+            _valueCallback(_current);
+            _window.Invalidate();
+            return;
+        }
+
+        _isRunning = true;
+        _window.Invalidate();
+    }
+
+    public void SyncState(Vector2 current, Vector2? target = null, bool zeroVelocityIfTargetMatches = false)
+    {
+        _current = current;
+        if (target.HasValue)
+            _target = target.Value;
+
+        if (zeroVelocityIfTargetMatches && (_target - _current).LengthSquared() <= _epsilonSq)
+        {
+            _velocity = Vector2.Zero;
+        }
+
+        if (_isRunning && IsAtTarget())
+        {
+            FinishAtTarget();
         }
     }
 
@@ -83,12 +128,22 @@ public sealed class Animator2D
         }
     }
 
+    private void FinishAtTarget()
+    {
+        _current = _target;
+        _velocity = Vector2.Zero;
+        _isRunning = false;
+        Unsubscribe();
+    }
+
     private void OnAnimationFrame(float dt)
     {
         if (!_isRunning)
             return;
 
         float clampedDt = MathF.Min(dt, 0.05f);
+        if (clampedDt <= 0f)
+            return;
 
         float vx = _velocity.X;
         float vy = _velocity.Y;
@@ -101,10 +156,7 @@ public sealed class Animator2D
 
         if (IsAtTarget())
         {
-            _current = _target;
-            _velocity = Vector2.Zero;
-            _isRunning = false;
-            Unsubscribe();
+            FinishAtTarget();
         }
 
         _valueCallback(_current);

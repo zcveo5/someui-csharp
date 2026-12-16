@@ -4,6 +4,7 @@ using System.Drawing;
 using System.Linq;
 using System.Numerics;
 using SkiaSharp;
+using someui.Animators;
 
 namespace someui;
 
@@ -62,6 +63,8 @@ public struct ScrollOffset(float x = 0, float y = 0)
      {
          return $"ScrollOffset(X={X}, Y={Y})";
      }
+
+     public Vector2 ToVector2() => new Vector2(X, Y);
  }
 
 public class BaseWidget : IDisposable
@@ -69,12 +72,23 @@ public class BaseWidget : IDisposable
     public bool ClipSelf = true;
     public bool Clickable = true;
     public bool Hoverable = true;
-    public bool Scrollable = false;
+    public bool Scrollable
+    {
+        get;
+        set
+        {
+            field = value;
+            if (value && !TryGetBehavior<ScrollBehaviour>(out _))
+                AddBehavior(new ScrollBehaviour());
+        }
+    } = false;
+
+    public ScrollBehaviour? ScrollBehaviour => GetBehavior<ScrollBehaviour>();
 
     public bool HoveredNow;
     public bool HeldNow = false;
     
-    private ScrollOffset _childrenScrollOffset;
+    public ScrollOffset ChildrenScrollOffset;
 
     public List<string> Tags = [];
     
@@ -140,6 +154,8 @@ public class BaseWidget : IDisposable
         {
             field = value;
             RealWindow?.InvalidateFlat();
+            if (this is SceneWidget sceneWidget)
+                sceneWidget.InvalidateScene();
         }
     } = true;
 
@@ -162,21 +178,55 @@ public class BaseWidget : IDisposable
         behavior.OnAttach(this);
     }
 
+    public bool TryGetBehavior<T>(out T? behaviour)
+    {
+        try
+        {
+            behaviour = GetBehavior<T>();
+            return true;
+        }
+        catch (Exception e)
+        {
+            behaviour = default;
+            return false;
+        }
+        
+    }
+    
+    public T GetBehavior<T>()
+    {
+        foreach (var behavior in _behaviors.OfType<T>())
+        {
+            return behavior;
+        }
+
+        throw new Exception($"Cannot find Behavior of type {typeof(T)}");
+    }
+
     public void RemoveBehavior(WidgetBehavior behavior)
     {
         behavior.OnDeattach(this);
         _behaviors.Remove(behavior);
     }
-
+    
+    public static readonly List<Func<WidgetBehavior>> DefaultBehaviors = new ();
+    
     public float ActualX1 => ActualX + ActualWidth;
     public float ActualY1 => ActualY + ActualHeight;
+
+    public List<Func<IEnumerable<ContextMenuItem>>?> Menu = new();
     
     public BaseWidget(BaseWidget? parent, Window? realWindow = null)
     {
+        DefaultBehaviors.ForEach((func) =>
+        {
+            _behaviors.Add(func());
+        });
+        
         Real = this;
         Name = $"{GetType().Name}";
 
-        _childrenScrollOffset = new ScrollOffset();
+        ChildrenScrollOffset = new ScrollOffset();
 
         parent = parent?.Real;
 
@@ -195,25 +245,32 @@ public class BaseWidget : IDisposable
         
         if (DebugLogger.Enabled)
             DebugLogger.LogWidgetCreation(this);
+
+        MouseEvents.OnRightButtonRelease += (x, y) =>
+        {
+            Console.WriteLine($"{this} menu invoke? {RealWindow is null} {Menu is null} {RealWindow?.ContextMenu == null}");
+            if (RealWindow is null || Menu is null) return;
+            if (RealWindow.ContextMenu is null) return;
+            RealWindow.ContextMenu.Show(x, y, AssembleMenu());
+        };
         
         Parent?.AddChild(this);
-
-        MouseEvents.OnScroll += (dx, dy) =>
-        {
-            var predictX = _childrenScrollOffset.X + dx;
-            var predictY = _childrenScrollOffset.Y + dy;
-            predictX = Math.Clamp(predictX, Math.Min(0, (-_peakX1Child?.ActualX1 ?? 0) + ActualWidth), 0);
-            predictY = Math.Clamp(predictY, Math.Min(0, (-_peakY1Child?.ActualY1 ?? 0) + ActualHeight), 0);
-            _childrenScrollOffset.X = predictX;
-            _childrenScrollOffset.Y = predictY; 
-            RealWindow?.Invalidate();
-            foreach (var child in Children)
-            {
-                child.RebuildGlobalTree();
-            }
-        };
     }
-    
+
+    public List<ContextMenuItem> AssembleMenu()
+    {
+        var list = new List<ContextMenuItem>();
+
+        foreach (var func in Menu)
+        {
+            if (func == null) continue;
+            list.AddRange(func());
+            list.Add(new ContextMenuItem("", IsSeparator:true));
+        }
+
+        return list;
+    }
+        
     public void RebuildGlobalTree()
     {
         RebuildGlobal();
@@ -224,6 +281,8 @@ public class BaseWidget : IDisposable
     }
 
     public BaseWidget Real;
+
+    public event Action<Window>? OnWindowChange;
 
     public void SetParent(BaseWidget parent)
     {
@@ -240,6 +299,7 @@ public class BaseWidget : IDisposable
         oldWindow?.InvalidateScene();
         RealWindow?.InvalidateFlat();
         (this as SceneWidget)?.InvalidateScene();
+        OnWindowChange?.Invoke(RealWindow!);
     }
 
     private void ResolveParents()
@@ -247,6 +307,8 @@ public class BaseWidget : IDisposable
         Window = Parent!.Window;
         RealWindow = Parent!.RealWindow;
         ZIndex = Parent!.PeakZ() + 1;
+        foreach (var child in Children)
+            child.ResolveParents();
     }
 
     public int PeakZ()
@@ -287,10 +349,10 @@ public class BaseWidget : IDisposable
         ActualGlobalY = (Parent?.ActualGlobalY ?? 0) + ActualY + ScrolledY;
         
         var globalClip = new SKRect(
-            ActualGlobalX,
-            ActualGlobalY,
-            ActualGlobalX + ActualWidth,
-            ActualGlobalY + ActualHeight
+            MathF.Round(ActualGlobalX),
+            MathF.Round(ActualGlobalY),
+            MathF.Round(ActualGlobalX + ActualWidth),
+            MathF.Round(ActualGlobalY + ActualHeight)
         );
         
         if (Parent?.AbsoluteClipRect is { } parentClip)
@@ -324,8 +386,8 @@ public class BaseWidget : IDisposable
     protected virtual bool CanAddChild(BaseWidget child)
         => true;
 
-    private BaseWidget? _peakX1Child;
-    private BaseWidget? _peakY1Child;
+    public BaseWidget? PeakX1Child { get; private set; }
+    public BaseWidget? PeakY1Child { get; private set; }
 
     public void AddChild(BaseWidget widget)
     {
@@ -370,8 +432,8 @@ public class BaseWidget : IDisposable
             curY1W = child;
         }
 
-        _peakX1Child = curX1W;
-        _peakY1Child = curY1W;
+        PeakX1Child = curX1W;
+        PeakY1Child = curY1W;
         
         // В конце AddChild и RemoveChild в BaseWidget:
         (this as SceneWidget)?.InvalidateScene();
@@ -418,15 +480,15 @@ public class BaseWidget : IDisposable
 
     public Func<SKRect>? DrawRectOverride;
 
-    public float ScrolledX => Parent?._childrenScrollOffset.X ?? 0;
-    public float ScrolledY => Parent?._childrenScrollOffset.Y ?? 0;
+    public float ScrolledX => Parent?.ChildrenScrollOffset.X ?? 0;
+    public float ScrolledY => Parent?.ChildrenScrollOffset.Y ?? 0;
 
     public virtual SKRect DrawRect() =>
         DrawRectOverride?.Invoke() ?? new SKRect(
-            ActualGlobalX,
-            ActualGlobalY,
-            ActualGlobalX + ActualWidth,
-            ActualGlobalY + ActualHeight
+            MathF.Round(ActualGlobalX),
+            MathF.Round(ActualGlobalY),
+            MathF.Round(ActualGlobalX + ActualWidth),
+            MathF.Round(ActualGlobalY + ActualHeight)
         );
 
     public bool Draw(SKCanvas canvas, SKSurface surface)
@@ -461,7 +523,7 @@ public class BaseWidget : IDisposable
         if (Scrollable)
         {
             canvas.DrawText(
-                $"[SclCnt] ScrollX {_childrenScrollOffset.X} Y {_childrenScrollOffset.Y} PeakY1Id: {_peakY1Child?.Id} Cord: {_peakY1Child?.ActualY1}",
+                $"[SclCnt] ScrollX {ChildrenScrollOffset.X} Y {ChildrenScrollOffset.Y} PeakY1Id: {PeakY1Child?.Id} Cord: {PeakX1Child?.ActualY1}",
                 0, curY * 12, WidgetStatic.DebugFont, WidgetStatic.WhiteDebugPaint);
             curY++;
         }

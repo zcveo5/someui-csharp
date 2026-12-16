@@ -3,6 +3,7 @@ using Silk.NET.Windowing;
 using SkiaSharp;
 using someui.DrawSurface;
 using System;
+using System.Buffers;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -18,7 +19,10 @@ public struct WindowCreateResult(Window window, SceneWidget widget)
     public readonly Window Window = window;
     public readonly SceneWidget Widget = widget;
 }
-public class Window
+
+public record ClickEvent(MouseButton Button, bool IsPress, BaseWidget? Caught, Vector2 Pos);
+
+public class Window : IDisposable
 {
     public INativeHeaderless? NativeHeaderless;
     
@@ -67,7 +71,7 @@ public class Window
     public SKSurface? Surface => SurfaceBridge.GetSurface();
     public ISurfaceBridge SurfaceBridge { get; }
 
-    private event Action<float> RealAnimationFrame;
+    private event Action<float>? RealAnimationFrame;
 
     public event Action<BaseWidget>? FocusWidget;
     public event Action<float>? AnimationFrame
@@ -75,14 +79,13 @@ public class Window
         add
         {
             RealAnimationFrame += value;
-            if (_myWindowIdx == 1)
-                _silkWindow.IsEventDriven = false;
+            Windows[0].GetWindow().IsEventDriven = false;
         }
         remove
         {
             RealAnimationFrame -= value;
-            if (_myWindowIdx == 1 && RealAnimationFrame == null)
-                _silkWindow.IsEventDriven = true;
+            if (RealAnimationFrame == null)
+                Windows[0].GetWindow().IsEventDriven = true;
         }
     }
     public event Action<IKeyboard, char>? KeyboardChar;
@@ -105,6 +108,13 @@ public class Window
         windowBehavior.OnAttach(this);
     }
 
+    public bool NeedAnimateScroll;
+    public float ScrollMod = 1f;
+
+    public ContextMenu? ContextMenu { get; private set; }
+
+    public static event Action<Window>? OnCreate;
+
     public Window(
         SceneWidget rootWidget,
         string title = "SomeUI Window",
@@ -112,28 +122,54 @@ public class Window
         int height = 400,
         Func<Window, SKSurfaceProperties, ISurfaceBridge>? surfaceBridge = null,
         Func<WindowOptions, WindowOptions>? optionsExtend = null,
-        bool headerless = false)
+        bool headerless = false, bool windowMenu = true)
     {
         _windowIdx++;
         _myWindowIdx = _windowIdx;
-        rootWidget.Tags.Add($"RootWidgetWindow{_myWindowIdx}");
+        var windowOptions = WindowOptions.Default;
+        windowOptions.API = new GraphicsAPI(ContextAPI.None, new APIVersion());
+
+        NeedAnimateScroll = !OperatingSystem.IsMacOS();
+        
+        ScrollMod = OperatingSystem.IsWindows() ? 12f : 1f;
+        
+        var createBridge = surfaceBridge;
+        if (surfaceBridge == null)
+        {
+            if (_myWindowIdx == 1)
+            {
+                if (OperatingSystem.IsMacOS())
+                {
+                    createBridge = (wnd, p) => new MetalSurfaceBridge(wnd, p);
+                }
+                else if (OperatingSystem.IsWindows())
+                {
+                    createBridge = (wnd, p) => new Direct3D12SurfaceBridge(wnd, p);
+                }
+                else
+                {
+                    createBridge = (wnd, p) => new OpenGlSurfaceBridge(p);
+                    windowOptions.API = GraphicsAPI.Default;
+                }
+            }
+            else
+            {
+                createBridge = (wnd, p) => new RasterSurfaceBridge(p);
+            }
+        }
+
         RootWidget = rootWidget;
         var props = new SKSurfaceProperties(
-            SKSurfacePropsFlags.None,
-            SKPixelGeometry.RgbVertical);
+            SKSurfacePropsFlags.UseDeviceIndependentFonts,
+            SKPixelGeometry.Unknown);
 
-        Func<Window, SKSurfaceProperties, ISurfaceBridge>? createBridge;
-        if (_myWindowIdx == 1)
-            createBridge = surfaceBridge ?? ((wnd, p) => new OpenGlSurfaceBridge(p));
-        else
-            createBridge = surfaceBridge ?? ((wnd, p) => new RasterSurfaceBridge(p));
+        if (createBridge == null)
+            throw new Exception("Cannot find suitable SurfaceBridge");
         
-        var windowOptions = WindowOptions.Default;
         windowOptions.Title = title;
         windowOptions.Size = new Vector2D<int>(width, height);
         windowOptions.FramesPerSecond = 0;
         windowOptions.UpdatesPerSecond = 0;
-        windowOptions.VSync = true;
         windowOptions.IsEventDriven = _myWindowIdx == 1;
         
         if (optionsExtend != null)
@@ -183,15 +219,25 @@ public class Window
                 RootWidget.RebuildScene();
                 _behaviors.ForEach(b => b.OnSceneRebuild(this));
             }
+            
             if (!_isDrawDirty && RealAnimationFrame == null) return;
             _silkWindow.DoRender();
         };
+
+        CallSoon(() => {
+            Console.WriteLine($"{this} Create menu: {windowMenu}");
+            if (!windowMenu) return;
+            ContextMenu = new ContextMenu(this);
+            OnDispose += ContextMenu.Dispose;
+        });
 
         _silkWindow.FramebufferResize += vector =>
         {
             SurfaceBridge.UpdateSurface(vector.X, vector.Y);
             Invalidate();
         };
+
+        CallAfter(SyncLoop, 2f);
         
         if (headerless)
             this.EnableFrameless();
@@ -215,6 +261,21 @@ public class Window
         
         Windows.Add(this);
         _isReady = true;
+        
+        OnCreate?.Invoke(this);
+        
+        return;
+        
+        void SyncLoop()
+        {
+            SyncUpsToMonitorHz();
+            CallAfter(SyncLoop, 2f);
+        }
+    }
+
+    private void SyncUpsToMonitorHz()
+    {
+        _silkWindow.UpdatesPerSecond = _silkWindow.FramesPerSecond = _silkWindow.Monitor?.VideoMode.RefreshRate ?? 60;
     }
     
     private void SetSizeForRootWidgetOnResize(Vector2D<int> vector)
@@ -257,8 +318,6 @@ public class Window
         return new WindowCreateResult(window, widget);
     }
     
-    
-
     public IWindow GetWindow() => _silkWindow;
     
     public void SetSize(int width, int height)
@@ -470,11 +529,20 @@ public class Window
         if (_silkWindow.IsClosing)
         {
             _silkWindow.Reset();
-            return true;
+            return false;
         }
 
         _silkWindow.DoUpdate();
-        return false;
+        return true;
+    }
+
+    public event Action? OnDispose;
+
+    public void Dispose()
+    {
+        _silkWindow.Close();
+        OnDispose?.Invoke();
+        OnDispose = null;
     }
 
     public void Run()
@@ -493,9 +561,20 @@ public class Window
         _silkWindow.Run(() =>
         {
             toRemove.Clear();
-            foreach (var wnd in Windows)
+            int count = Windows.Count;
+            Window[] snapshot = ArrayPool<Window>.Shared.Rent(count);
+            try
             {
-                if (wnd.RunOnce()) {toRemove.Add(wnd);}
+                Windows.CopyTo(snapshot, 0);
+                for (var i = 0; i < count; i++)
+                {
+                    if (!snapshot[i].RunOnce())
+                        toRemove.Add(snapshot[i]);
+                }
+            }
+            finally
+            {
+                ArrayPool<Window>.Shared.Return(snapshot, clearArray: true);
             }
 
             foreach (var wnd in toRemove)
@@ -583,58 +662,80 @@ public class Window
     
     private void DispatchMouseDown(IMouse mouse, MouseButton btn)
     {
-        var x = (int)mouse.Position.X;
-        var y = (int)mouse.Position.Y;
+        var x = mouse.Position.X;
+        var y = mouse.Position.Y;
+        
+        var caught = Propagate();
+        
+        if (OnClick == null) return;
 
-        foreach (var child in Enumerable.Reverse(_flatRenderList))
+        var rec = new ClickEvent(btn, true, caught, new Vector2(x, y));
+        OnClick.Invoke(rec);
+        
+        return;
+        
+        BaseWidget? Propagate()
         {
-            if (!child.Enabled || !child.Clickable) continue;
-            if (!child.Hittest(x, y)) continue;
-
-            if (!child.HeldNow)
-                child.HeldNow = true;
-
-            switch (btn)
+            foreach (var child in Enumerable.Reverse(_flatRenderList))
             {
-                case MouseButton.Left:
-                    FocusWidget?.Invoke(child);
-                    child.MouseEvents.OnLeftButtonPress?.Invoke(x, y);
-                    return;
-                case MouseButton.Right:
-                    FocusWidget?.Invoke(child);
-                    child.MouseEvents.OnRightButtonPress?.Invoke(x, y);
-                    return;
-            }
-        }
+                if (!child.Enabled || !child.Clickable) continue;
+                if (!child.Hittest(x, y)) continue;
 
-        WakeLoop();
+                if (!child.HeldNow)
+                    child.HeldNow = true;
+
+                switch (btn)
+                {
+                    case MouseButton.Left:
+                        child.MouseEvents.OnLeftButtonPress?.Invoke(x, y);
+                        return child;
+                    case MouseButton.Right:
+                        child.MouseEvents.OnRightButtonPress?.Invoke(x, y);
+                        return child;
+                }
+            }
+            return null;
+        }
     }
+
+    public event Action<ClickEvent>? OnClick;
 
     private void DispatchMouseUp(IMouse mouse, MouseButton btn)
     {
         var x = mouse.Position.X;
         var y = mouse.Position.Y;
+        
+        var caught = Propagate();
+        
+        if (OnClick == null) return;
 
-        foreach (var child in Enumerable.Reverse(_flatRenderList))
+        var rec = new ClickEvent(btn, false, caught, new Vector2(x, y));
+        OnClick.Invoke(rec);
+        
+        return;
+        
+        BaseWidget? Propagate()
         {
-            if (!child.Enabled || !child.Clickable) continue;
-            if (!child.Hittest(x, y)) continue;
-
-            if (child.HeldNow)
-                child.HeldNow = false;
-
-            switch (btn)
+            foreach (var child in Enumerable.Reverse(_flatRenderList))
             {
-                case MouseButton.Left:
-                    child.MouseEvents.OnLeftButtonRelease?.Invoke(x, y);
-                    return;
-                case MouseButton.Right:
-                    child.MouseEvents.OnRightButtonRelease?.Invoke(x, y);
-                    return;
-            }
-        }
+                if (!child.Enabled || !child.Clickable) continue;
+                if (!child.Hittest(x, y)) continue;
 
-        WakeLoop();
+                if (child.HeldNow)
+                    child.HeldNow = false;
+
+                switch (btn)
+                {
+                    case MouseButton.Left:
+                        child.MouseEvents.OnLeftButtonRelease?.Invoke(x, y);
+                        return child;
+                    case MouseButton.Right:
+                        child.MouseEvents.OnRightButtonRelease?.Invoke(x, y);
+                        return child;
+                }
+            }
+            return null;
+        }
     }
     
     private void DispatchScroll(IMouse mouse, ScrollWheel wheel)
@@ -648,7 +749,7 @@ public class Window
             var ht = child.Hittest(x, y);
             if (!ht) continue;
             
-            child.MouseEvents.OnScroll.Invoke(wheel.X * 10, wheel.Y * 10); // из-за *0.1f в коде глфв
+            child.MouseEvents.OnScroll?.Invoke(wheel.X * 10 * ScrollMod, wheel.Y * 10 * ScrollMod); // из-за *0.1f в коде глфв
             break;
         }
 

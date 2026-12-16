@@ -9,11 +9,11 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <IsAotCompatible>true</IsAotCompatible>
         <PublishAot>true</PublishAot>
-        <DefineConstants>$(DefineConstants);MACOS</DefineConstants>
+        <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-        <DefineConstants>TRACE;MACOS</DefineConstants>
+        <DefineConstants>TRACE;WINDOWS</DefineConstants>
     </PropertyGroup>
     
     <ItemGroup>
@@ -25,6 +25,7 @@
         <PackageReference Include="Silk.NET.Maths" Version="2.23.0" />
       <PackageReference Include="SkiaSharp" Version="4.156.0-preview.1.26512.10" />
       <PackageReference Include="Topten.RichTextKit" Version="0.6.170" />
+      <PackageReference Include="Vortice.Direct3D12" Version="3.9.0" />
     </ItemGroup>
 
     <ItemGroup>
@@ -33,6 +34,18 @@
                           ReferenceOutputAssembly="false"
                           PrivateAssets="all"
                           SetTargetFramework="TargetFramework=netstandard2.0" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <EmbeddedResource Include="Assets\Inter-Italic.ttf" LogicalName="Fonts.Inter.Italic" />
+        <EmbeddedResource Include="Assets\Inter-Medium.ttf" LogicalName="Fonts.Inter.Medium" />
+        <EmbeddedResource Include="Assets\Inter-Regular.ttf" LogicalName="Fonts.Inter.Regular" />
+        <EmbeddedResource Include="Assets\Inter-Bold.ttf" LogicalName="Fonts.Inter.Bold" />
+
+        <EmbeddedResource Include="Assets\JetBrainsMono-Regular.ttf" LogicalName="Fonts.JetBrainsMono.Regular" />
+        <EmbeddedResource Include="Assets\JetBrainsMono-Medium.ttf" LogicalName="Fonts.JetBrainsMono.Medium" />
+        <EmbeddedResource Include="Assets\JetBrainsMono-Bold.ttf" LogicalName="Fonts.JetBrainsMono.Bold" />
+        <EmbeddedResource Include="Assets\JetBrainsMono-Italic.ttf" LogicalName="Fonts.JetBrainsMono.Italic" />
     </ItemGroup>
 
     

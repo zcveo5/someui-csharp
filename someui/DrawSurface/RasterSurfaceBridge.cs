@@ -5,7 +5,7 @@ using someui.CPUBlitters;
 
 namespace someui.DrawSurface;
 
-public sealed unsafe class RasterSurfaceBridge : ISurfaceBridge
+public unsafe class RasterSurfaceBridge : ISurfaceBridge
 {
     private SKSurface? _surface;
     private readonly SKSurfaceProperties _surfaceProperties;

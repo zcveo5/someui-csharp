@@ -14,6 +14,7 @@ public class Win32Headerless : INativeHeaderless
     private int _bx, _by;
     private BaseWidget? _header;
     private bool _disposed;
+    private bool _enabled = true;
 
     private delegate IntPtr WNDPROC(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
@@ -42,6 +43,9 @@ public class Win32Headerless : INativeHeaderless
             0x0020 /* SWP_FRAMECHANGED */ | 0x0001 | 0x0002 | 0x0004 | 0x0008);
     }
 
+    public void Enable() => _enabled = true;
+    public void Disable() => _enabled = false;
+
     public void SetHeaderWidget(BaseWidget? wdg) => _header = wdg;
     public void SetMaximizeWidget(BaseWidget? wdg) => _maxiButton = wdg;
     
@@ -57,6 +61,9 @@ public class Win32Headerless : INativeHeaderless
 
     private IntPtr CustomWndProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
     {
+        if (!_enabled)
+            return CallWindowProc(_oldWndProcPtr, hwnd, msg, wParam, lParam);
+        
         
         // 1. WM_NCCALCSIZE — убираем стандартную рамку, оставляя отступы под тени/ресайз
         if (msg == 0x0083 /* WM_NCCALCSIZE */ && wParam == (IntPtr)1)

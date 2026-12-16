@@ -1,46 +1,37 @@
 using SkiaSharp;
 
-namespace someui.Sandbox;
+using System;
+using System.Collections.Generic;
+using Silk.NET.Input;
+using Silk.NET.Windowing;
+using SkiaSharp;
+using someui.Sandbox;
+
+namespace someui;
 
 public static class Program2
 {
     private static Progressbar pb;
     private static WindowCreateResult wnd;
     
-    public static void Download()
-    {
-        pb.Value += 0.05f;
-        if (pb.Value >= 0.99f) return;
-        wnd.Window.CallAfter(Download, 0.1f);
-    }
-    
     public static void Main2(string[] args)
     {
-        wnd = Window.MakeWithRootWidget();
-        //wnd.Window.AddBehavior(new WindowDebugBehavior());
-        wnd.Window.BgColor = SKColors.Black;
-        wnd.Window.Propagate = false;
+        var temp = Window.MakeWithRootWidget("Main Window", 400, 300);
+        var (window, root) = (temp.Window, temp.Widget);
+        root.Clickable = true;
+        root.MouseEvents.OnRightButtonRelease += (x, y) =>
+        {
+            window.ContextMenu?.Show(x, y, [
+                new ContextMenuItem("Пункт 1", () => Console.WriteLine("1")),
+                new ContextMenuItem("Пункт 2", () => Console.WriteLine("2")),
+                new ContextMenuItem("", IsSeparator: true),
+                new ContextMenuItem("Пункт 3", () => Console.WriteLine("3")),
+                new ContextMenuItem("Пункт 4", () => Console.WriteLine("4")),
+                new ContextMenuItem("Пункт 5", () => Console.WriteLine("5")),
+                new ContextMenuItem("Очень длинный пункт меню, выходящий за окно", () => Console.WriteLine("Long"))
+            ]);
+        };
 
-        var notes = new Notifications(wnd.Widget);
-
-        var cnt = new Container(notes);
-        var lbl = new Label(cnt, "test");
-        lbl.Place(PlacementConfig.Auto);
-        pb = new Progressbar(cnt);
-        pb.Place(PlacementConfig.Auto);
-        
-        notes.NotifyWidget(cnt, timeout:-1f);
-
-        var btn = new Container(wnd.Widget);
-        btn.Place(PlacementConfig.HalfParentHeight(0.5f));
-        
-        //Console.WriteLine($"{btn.AbsoluteClipRect} {btn.CurrentSizeHint()}");
-        
-        var button = new Button(btn, "Load", Download);
-        button.Place(PlacementConfig.Auto);
-        var button1 = new Button(btn, "Reset", () => pb.Value = 0f);
-        button1.Place(PlacementConfig.Auto);
-        
-        wnd.Window.Run();
+        window.Run();
     }
 }

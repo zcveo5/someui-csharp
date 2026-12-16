@@ -5,11 +5,49 @@ namespace someui;
 
 public class Button : Label
 {
-    private readonly SKColor _backgroundIdleColor;
-    private readonly SKColor _backgroundHoverColor;
-    private readonly SKColor _backgroundHeldColor;
+    public SKColor BackgroundIdleColor
+    {
+        get;
+        set
+        {
+            field = value;
+            SetColors();
+            RealWindow?.Invalidate();
+        }
+    }
 
-    private readonly SKColor _borderColor;
+    public SKColor BackgroundHoverColor
+    {
+        get;
+        set
+        {
+            field = value;
+            SetColors();
+            RealWindow?.Invalidate();
+        }
+    }
+    
+    public SKColor BackgroundHeldColor
+    {
+        get;
+        set
+        {
+            field = value;
+            SetColors();
+            RealWindow?.Invalidate();
+        }
+    }
+
+    public SKColor BorderColor 
+    {
+        get;
+        set
+        {
+            field = value;
+            RealWindow?.Invalidate();
+        }
+    }
+    
     private readonly SKPaint _borderPaint;
 
     public bool Flat;
@@ -17,7 +55,7 @@ public class Button : Label
 
     public Action GetCommandAction() => Command;
     
-    public Button(BaseWidget parent, string text, Action? command, string fontFamily = "Inter", int fontSize = 14,
+    public Button(BaseWidget parent, string text, Action? command, string fontFamily = "Default", int fontSize = 14,
         SKTypeface? typeface = null,
         SKFont? font = null, 
         SKColor? textColor = null, 
@@ -25,15 +63,15 @@ public class Button : Label
         SKColor? borderColor = null,
         SKColor? backgroundHoverColor = null, 
         SKColor? backgroundHeldColor = null, bool flat = false) : 
-        base(parent, text, fontFamily, fontSize, typeface, font, textColor, backgroundIdleColor)
+        base(parent, text, fontFamily, fontSize, typeface, font, textColor, backgroundIdleColor, vertAlign: TextVAlign.Center, horiAlign: TextHAlign.Center)
     {
         Flat = flat;
-        _borderColor = borderColor ?? textColor ?? SKColors.White;
-        _borderPaint = new SKPaint() { Color = _borderColor, Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true, IsDither = true};
+        BorderColor = borderColor ?? textColor ?? SKColors.White;
+        _borderPaint = new SKPaint() { Color = BorderColor, Style = SKPaintStyle.Stroke, StrokeWidth = 1, IsAntialias = true, IsDither = true};
         
-        _backgroundIdleColor = backgroundIdleColor ?? SKColors.Gray;
-        _backgroundHoverColor = backgroundHoverColor ?? _backgroundIdleColor.ColorMix(80f, SKColors.White);
-        _backgroundHeldColor = backgroundHeldColor ?? _backgroundIdleColor.ColorMix(80f, SKColors.Black);
+        BackgroundIdleColor = backgroundIdleColor ?? SKColors.Gray;
+        BackgroundHoverColor = backgroundHoverColor ?? BackgroundIdleColor.ColorMix(80f, SKColors.White);
+        BackgroundHeldColor = backgroundHeldColor ?? BackgroundIdleColor.ColorMix(80f, SKColors.Black);
         
         MouseEvents.OnLeftButtonRelease += (_, _) => {SetColors();};
         MouseEvents.OnLeftButtonPress += (_, _) => {SetColors();};
@@ -51,23 +89,29 @@ public class Button : Label
         MouseEvents.OnLeftButtonRelease += (_, _) => Command?.Invoke();
     }
 
+    public void ConfigColors(SKColor? backgroundIdleColor = null,
+        SKColor? backgroundHoverColor = null, 
+        SKColor? backgroundHeldColor = null)
+    {
+        BackgroundIdleColor = backgroundIdleColor ?? SKColors.Gray;
+        BackgroundHoverColor = backgroundHoverColor ?? BackgroundIdleColor.ColorMix(80f, SKColors.White);
+        BackgroundHeldColor = backgroundHeldColor ?? BackgroundIdleColor.ColorMix(80f, SKColors.Black);
+    }
+
     private void SetColors()
     {
         if (HeldNow)
-            SetBackgroundColor(_backgroundHeldColor);
+            SetBackgroundColor(BackgroundHeldColor);
         else if (HoveredNow)
-             SetBackgroundColor(_backgroundHoverColor);
+             SetBackgroundColor(BackgroundHoverColor);
         else
-            SetBackgroundColor(_backgroundIdleColor);
+            SetBackgroundColor(BackgroundIdleColor);
     }
 
     protected override void DrawSelfBackdrop(SKCanvas ctx)
     {
         var targetRect = new SKRect(0, 0, (float)Math.Round(ActualWidth), (float)Math.Round(ActualHeight));
-        targetRect.Top += _borderPaint.StrokeWidth;
-        targetRect.Left += _borderPaint.StrokeWidth;
-        targetRect.Right -= _borderPaint.StrokeWidth;
-        targetRect.Bottom -= _borderPaint.StrokeWidth;
+        targetRect.Inflate(-_borderPaint.StrokeWidth / 2, -_borderPaint.StrokeWidth / 2);
         if (!Flat)
         {
             ctx.DrawRoundRect(targetRect, 5f, 5f, BackgroundPaint);
