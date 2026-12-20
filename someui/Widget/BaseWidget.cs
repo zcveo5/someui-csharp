@@ -6,7 +6,7 @@ using System.Numerics;
 using SkiaSharp;
 using someui.Animators;
 
-namespace someui;
+namespace someui.Widget;
 
 internal static class WidgetStatic
 {
@@ -34,6 +34,8 @@ public struct MouseEvents
     
     public Action<float, float>? OnRightButtonPress;
     public Action<float, float>? OnRightButtonRelease;
+    
+    public Action<ClickEvent>? OnClick;
     
     public Action<float, float>? OnHoverEnter;
     public Action<float, float>? OnHover;
@@ -104,14 +106,36 @@ public class BaseWidget : IDisposable
 
     public float RequiredX      {get; protected set;} = 0;
     public float RequiredY      {get; protected set;} = 0;
-    public float RequiredWidth  {get; protected set;} = 0;
-    public float RequiredHeight {get; protected set;} = 0;
+
+    public float RequiredWidth
+    {
+        get;
+        protected set
+        {
+            field = value;
+            if (this is SceneWidget scene && scene.CollectSizeHintOverrideStack)
+                scene.SizeHintCollect.Add($"=> Width {value}\n{Environment.StackTrace}");
+        }
+    } = 0;
+
+    public float RequiredHeight {
+        get;
+        protected set
+        {
+            field = value;
+            if (this is SceneWidget scene && scene.CollectSizeHintOverrideStack)
+                scene.SizeHintCollect.Add($"=> Height {value}\n{Environment.StackTrace}");
+        }
+    } = 0;
     
     public float ActualX      = 0;
     public float ActualY      = 0;
     public float ActualWidth  = 0;
     public float ActualHeight = 0;
 
+    public float AvailableWidth  => ActualWidth - Inset.Left - Inset.Right;
+    public float AvailableHeight => ActualHeight - Inset.Top - Inset.Bottom;
+    
     public float ActualGlobalX { get; private set; } = 0;
     public float ActualGlobalY { get; private set; } = 0;
 
@@ -119,7 +143,21 @@ public class BaseWidget : IDisposable
     public event Action? OnRepos;
     public event Action? OnActualSet;
 
-    public Func<Vector2> CurrentSizeHint;
+    public bool CollectSizeHintOverrideStack = false;
+    public List<string> SizeHintCollect = new();
+
+    public Func<Vector2> CurrentSizeHint
+    {
+        get;
+        set
+        {
+            field = value;
+
+            if (!CollectSizeHintOverrideStack) return;
+            //Console.WriteLine($"{Environment.StackTrace}");
+            SizeHintCollect.Add($"=> Function {value}\n" + Environment.StackTrace);
+        }
+    }
 
     public float HintWidth => CurrentSizeHint().X;
     public float HintHeight => CurrentSizeHint().Y;
@@ -247,8 +285,7 @@ public class BaseWidget : IDisposable
             DebugLogger.LogWidgetCreation(this);
 
         MouseEvents.OnRightButtonRelease += (x, y) =>
-        {
-            Console.WriteLine($"{this} menu invoke? {RealWindow is null} {Menu is null} {RealWindow?.ContextMenu == null}");
+        { 
             if (RealWindow is null || Menu is null) return;
             if (RealWindow.ContextMenu is null) return;
             RealWindow.ContextMenu.Show(x, y, AssembleMenu());
@@ -313,7 +350,12 @@ public class BaseWidget : IDisposable
 
     public int PeakZ()
     {
-        return Children.Count == 0 ? ZIndex : Math.Max(ZIndex, Children.Max(w => w.PeakZ()));
+        if (Children.Count == 0) return ZIndex;
+        return Children.Max((wdg) =>
+        {
+            if (wdg.Id == Id) throw new InvalidOperationException($"Somehow child {wdg} has parent as itself: {wdg.Id} {Id}");
+            return wdg.PeakZ();
+        });
     }
 
     public override string ToString()
@@ -389,6 +431,20 @@ public class BaseWidget : IDisposable
     public BaseWidget? PeakX1Child { get; private set; }
     public BaseWidget? PeakY1Child { get; private set; }
 
+    private bool _plannedScrollRebuild = false;
+
+    private void LazyScrollRebuild()
+    {
+        if (_plannedScrollRebuild) return;
+
+        _plannedScrollRebuild = true;
+        someui.Window.CallSoon(() =>
+        {
+            _plannedScrollRebuild = false;
+            RebuildScrollBounds();
+        });
+    }
+
     public void AddChild(BaseWidget widget)
     {
         if (Real != this)
@@ -412,7 +468,21 @@ public class BaseWidget : IDisposable
         _children.Add(widget);
         RealWindow?.InvalidateFlat();
         RealWindow?.Invalidate();
+        LazyScrollRebuild();
 
+        widget.OnResize += LazyScrollRebuild;
+        widget.OnRepos += LazyScrollRebuild;
+    }
+    
+    public (float, float) CordToLocal(float gx, float gy)
+    {
+        return (gx - ActualGlobalX, gy - ActualGlobalY);
+    }
+
+    private void RebuildScrollBounds()
+    {
+        return; 
+        if (!Scrollable) return;
         float curX1 = 0;
         BaseWidget? curX1W = null;
         float curY1 = 0;
@@ -427,15 +497,17 @@ public class BaseWidget : IDisposable
                 curX1 = x1;
                 curX1W = child;
             }
-            if (y1 < curY1) continue;
-            curY1 = y1;
-            curY1W = child;
-        }
 
+            if (y1 > curY1)
+            {
+                curY1 = y1;
+                curY1W = child;
+            }
+        }
+        
         PeakX1Child = curX1W;
         PeakY1Child = curY1W;
         
-        // В конце AddChild и RemoveChild в BaseWidget:
         (this as SceneWidget)?.InvalidateScene();
     }
     
@@ -449,8 +521,7 @@ public class BaseWidget : IDisposable
         _children.Remove(widget);
         RealWindow?.InvalidateFlat();
         
-        // В конце AddChild и RemoveChild в BaseWidget:
-        (this as SceneWidget)?.InvalidateScene();
+        LazyScrollRebuild();
     }
 
     public void SetSize(float width, float height)
@@ -458,6 +529,8 @@ public class BaseWidget : IDisposable
         RequiredWidth = width;
         RequiredHeight = height;
         OnResize?.Invoke();
+        if (CollectSizeHintOverrideStack)
+            SizeHintCollect.Add($"=> RSize {width}x{height}\n{Environment.StackTrace}");
     }
     
     public void SetPosition(float x, float y)
@@ -483,13 +556,18 @@ public class BaseWidget : IDisposable
     public float ScrolledX => Parent?.ChildrenScrollOffset.X ?? 0;
     public float ScrolledY => Parent?.ChildrenScrollOffset.Y ?? 0;
 
-    public virtual SKRect DrawRect() =>
-        DrawRectOverride?.Invoke() ?? new SKRect(
-            MathF.Round(ActualGlobalX),
-            MathF.Round(ActualGlobalY),
-            MathF.Round(ActualGlobalX + ActualWidth),
-            MathF.Round(ActualGlobalY + ActualHeight)
+    public virtual SKRect Inset => SKRect.Empty;
+
+    public virtual SKRect DrawRect()
+    {
+        var inset = Inset;
+        return DrawRectOverride?.Invoke() ?? new SKRect(
+            MathF.Round(ActualGlobalX + inset.Left),
+            MathF.Round(ActualGlobalY + inset.Top),
+            MathF.Round(ActualGlobalX + ActualWidth - inset.Right - inset.Left),
+            MathF.Round(ActualGlobalY + ActualHeight - inset.Bottom - inset.Top)
         );
+    }
 
     public bool Draw(SKCanvas canvas, SKSurface surface)
     {
@@ -542,7 +620,12 @@ public class BaseWidget : IDisposable
 
     public virtual string? GetDebugString()
     {
-        return null;
+        return $"Parent: {Parent}\n" +
+               $"DrawRect: {DrawRect()}\n" +
+               $"ParentDR: {Parent?.DrawRect()}\n" +
+               $"Window: {Window}\n" +
+               $"RWindow: {RealWindow}\n" +
+               $"Hint: {CurrentSizeHint()}\n";
     }
     
 }

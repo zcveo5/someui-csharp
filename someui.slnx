@@ -1,0 +1,10 @@
+<Solution>
+  <Configurations>
+    <Platform Name="Any CPU" />
+    <Platform Name="x64" />
+    <Platform Name="x86" />
+  </Configurations>
+  <!--<Project Path="someui.Generator/someui.Generator.csproj" />-->
+  <Project Path="someui.Sandbox/someui.Sandbox.csproj" />
+  <Project Path="someui/someui.csproj" />
+</Solution>

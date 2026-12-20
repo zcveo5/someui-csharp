@@ -8,8 +8,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
 using System.Threading;
+using SharpGen.Runtime;
 using Silk.NET.Input;
+using someui.CABIBinds;
 using someui.CrossPlatformHeaderless;
+using someui.Widget;
 
 namespace someui;
 using SilkWindow = Silk.NET.Windowing.Window;
@@ -22,11 +25,10 @@ public struct WindowCreateResult(Window window, SceneWidget widget)
 
 public record ClickEvent(MouseButton Button, bool IsPress, BaseWidget? Caught, Vector2 Pos);
 
+[PyExport]
 public class Window : IDisposable
 {
-    public INativeHeaderless? NativeHeaderless;
-    
-    public static readonly List<Window> Windows = new();
+    public static List<Window> Windows => WindowLoop.Windows;
     private static int _windowIdx = 0;
 
     private int _myWindowIdx;
@@ -100,9 +102,9 @@ public class Window : IDisposable
         return $"Window(Idx{_myWindowIdx})";
     }
 
-    private List<IWindowBehavior> _behaviors = new();
+    private List<WindowBehavior> _behaviors = new();
 
-    public void AddBehavior(IWindowBehavior windowBehavior)
+    public void AddBehavior(WindowBehavior windowBehavior)
     {
         _behaviors.Add(windowBehavior);
         windowBehavior.OnAttach(this);
@@ -126,6 +128,7 @@ public class Window : IDisposable
     {
         _windowIdx++;
         _myWindowIdx = _windowIdx;
+        
         var windowOptions = WindowOptions.Default;
         windowOptions.API = new GraphicsAPI(ContextAPI.None, new APIVersion());
 
@@ -160,7 +163,7 @@ public class Window : IDisposable
 
         RootWidget = rootWidget;
         var props = new SKSurfaceProperties(
-            SKSurfacePropsFlags.UseDeviceIndependentFonts,
+            SKSurfacePropsFlags.None,
             SKPixelGeometry.Unknown);
 
         if (createBridge == null)
@@ -196,6 +199,8 @@ public class Window : IDisposable
         ScalingX = fbSize.X / (float)wnSize.X;
         ScalingY = fbSize.Y / (float)wnSize.Y;
         SurfaceBridge.UpdateSurface(fbSize.X, fbSize.Y);
+        
+        Console.WriteLine($"{this} SurfaceBridge: {SurfaceBridge.GetType().Name}");
         
         _silkWindow.Render += (dt) =>
         {
@@ -234,13 +239,13 @@ public class Window : IDisposable
         _silkWindow.FramebufferResize += vector =>
         {
             SurfaceBridge.UpdateSurface(vector.X, vector.Y);
-            Invalidate();
+            _silkWindow.DoRender();
+            RootWidget.InvalidateScene();
+            RootWidget.RebuildScene();
         };
 
-        CallAfter(SyncLoop, 2f);
-        
-        if (headerless)
-            this.EnableFrameless();
+        if (OperatingSystem.IsWindows())
+            CallAfter(SyncLoop, 2f);
         
         var input = _silkWindow.CreateInput();
         foreach (var mouse in input.Mice)
@@ -254,15 +259,27 @@ public class Window : IDisposable
         foreach (var keyboard in input.Keyboards)
         {
             keyboard.KeyDown += (kb, key, _) => KeyboardPress?.Invoke(kb, key);
-            keyboard.KeyChar += (kb, chr) => KeyboardChar?.Invoke(kb, chr);
+            keyboard.KeyChar += (kb, chr) =>
+            {
+                KeyboardChar?.Invoke(kb, chr);
+            };
         }
 
         Propagate = RootWidget.ChildrenPlacementConfig.Propagate;
         
         Windows.Add(this);
         _isReady = true;
+
+        _silkWindow.Closing += OnlyDispose;
         
         OnCreate?.Invoke(this);
+        if (_myWindowIdx == 1)
+            OnDispose += WindowLoop.Stop;
+
+        OnDispose += () => Console.WriteLine($"Dispose {this}");
+        
+        if (headerless)
+            AddBehavior(new WindowHeaderlessBehaviour());
         
         return;
         
@@ -303,15 +320,15 @@ public class Window : IDisposable
             }
         }
     }
-    public static WindowCreateResult MakeWithRootWidget(string title = "SomeUI Window",
+    public static WindowCreateResult MakeWithRootWidget(string? title = null,
         int width = 600,
         int height = 400,
         Func<Window, SKSurfaceProperties, ISurfaceBridge>? surfaceBridge = null,
         Func<WindowOptions, WindowOptions>? optionsExtend = null,
-        bool headerless = false)
+        bool headerless = false, bool windowMenu = true)
     {
         var widget = new SceneWidget(null);
-        var window = new Window(widget, title, width, height, surfaceBridge, optionsExtend, headerless);
+        var window = new Window(widget, title ?? "SomeUI Window", width, height, surfaceBridge, optionsExtend, headerless, windowMenu);
         widget.RealWindow = window;
         window.Propagate = false;
         window.Invalidate();
@@ -368,27 +385,15 @@ public class Window : IDisposable
 
     public static void WakeLoop()
     {
-        if (Windows.Count == 0) return;
-        Windows[0].GetWindow().ContinueEvents();
+        WindowLoop.Wake();
     }
 
-    private Dictionary<int, (Action, DateTime)> _deadlines = new();
-    private int _deadlineId = 0;
-    private Lock _deadlineLock = new();
+    public static void CallAt(Action action, DateTime deadline) => WindowLoop.CallAt(action, deadline);
 
-    public void CallAt(Action action, DateTime deadline)
-    {
-        _deadlineLock.Enter();
-        _deadlines[_deadlineId] = (action, deadline);
-        _deadlineId++;
-        WakeLoop();
-        _deadlineLock.Exit();
-    }
-
-    public void CallAfter(Action action, float afterSec) =>
+    public static void CallAfter(Action action, float afterSec) =>
         CallAt(action, DateTime.Now.AddSeconds(afterSec));
 
-    public void CallSoon(Action action) =>
+    public static void CallSoon(Action action) =>
         CallAt(action, DateTime.MinValue);
     
     public void Invalidate() {
@@ -478,52 +483,8 @@ public class Window : IDisposable
         
         _lastTime = DateTime.UtcNow;
     }
-
-    private static Thread _wakeThread = new (WakeThreadFunc) {IsBackground = true};
-    private static readonly Lock TimeoutLock = new ();
-
-    private static DateTime? SafeWakeAt {
-        get
-        {
-            lock (TimeoutLock)
-                return field;
-        }
-        set
-        {
-            lock (TimeoutLock)
-                field = value;
-        }
-    }
-
-
-    private static void WaitExpression(Func<bool> expr)
-    {
-        while (!expr())
-        {
-            Thread.Sleep(200);
-            if (Windows[0].GetWindow().IsClosing)
-                throw new Exception();
-        }
-    }
-
-    private static void WakeThreadFunc()
-    {
-        while (!Windows[0].GetWindow().IsClosing)
-        {
-            try {
-                WaitExpression(() => SafeWakeAt == null);
-            } catch { return; }
-            
-            try {
-                WaitExpression(() => SafeWakeAt < DateTime.Now);
-            } catch { return; }
-            
-            SafeWakeAt = null;
-            WakeLoop();
-        }
-    }
-
-    private bool RunOnce()
+    
+    public bool RunOnce()
     {
         _silkWindow.DoEvents();
         if (_silkWindow.IsClosing)
@@ -538,92 +499,35 @@ public class Window : IDisposable
 
     public event Action? OnDispose;
 
-    public void Dispose()
+    public void OnlyDispose()
     {
-        _silkWindow.Close();
+        ContextMenu?.Dispose();
         OnDispose?.Invoke();
         OnDispose = null;
     }
 
-    public void Run()
+    public void Dispose()
     {
-        if (_myWindowIdx != 1)
-        {
-            Windows[1].Run();
-            return;
-        }
-        
-        _wakeThread.Start();
-        
-        var toRemove = new List<Window>();
-        DateTime? nearestDeadline = null;
-        var toRemoveDeadlines = new List<int>();
-        _silkWindow.Run(() =>
-        {
-            toRemove.Clear();
-            int count = Windows.Count;
-            Window[] snapshot = ArrayPool<Window>.Shared.Rent(count);
-            try
-            {
-                Windows.CopyTo(snapshot, 0);
-                for (var i = 0; i < count; i++)
-                {
-                    if (!snapshot[i].RunOnce())
-                        toRemove.Add(snapshot[i]);
-                }
-            }
-            finally
-            {
-                ArrayPool<Window>.Shared.Return(snapshot, clearArray: true);
-            }
-
-            foreach (var wnd in toRemove)
-            {
-                Windows.Remove(wnd);
-            }
-
-            foreach (var did in new List<int>(_deadlines.Keys))
-            {
-                var (action, deadline) = _deadlines[did];
-                if (deadline <= DateTime.Now)
-                {
-                    action();
-                    toRemoveDeadlines.Add(did);
-                }
-                else
-                {
-                    if (nearestDeadline == null)
-                        nearestDeadline = deadline;
-                    else
-                    {
-                        nearestDeadline = nearestDeadline < deadline ? nearestDeadline : deadline;;
-                    }
-                }
-                SafeWakeAt = nearestDeadline;
-            }
-
-            foreach (var val in toRemoveDeadlines)
-            {
-                _deadlines.Remove(val);
-            }
-            toRemoveDeadlines.Clear();
-        });
-        
-        _silkWindow.Reset();
-        _wakeThread.Interrupt();
-        SurfaceBridge.Dispose();
+        _silkWindow.Close();
+        OnlyDispose();
     }
+
+    public void Run() => WindowLoop.Run();
+
+    public event Action<float, float>? OnMouseMove; 
     
-    private void DispatchMouseHover(IMouse mouse, Vector2 position)
+    private void DispatchMouseHover(IMouse? mouse, Vector2 position)
     {
         var x = (int)position.X;
         var y = (int)position.Y;
         
-        if (x == _lastMouseX && y == _lastMouseY)
-            return;
+        //if (x == _lastMouseX && y == _lastMouseY)
+        //    return;
 
         _lastMouseX = x;
         _lastMouseY = y;
+        
+        OnMouseMove?.Invoke(x, y);
 
         var taken = false;
         
@@ -723,6 +627,7 @@ public class Window : IDisposable
 
                 if (child.HeldNow)
                     child.HeldNow = false;
+                else continue;
 
                 switch (btn)
                 {
@@ -737,6 +642,11 @@ public class Window : IDisposable
             return null;
         }
     }
+
+    private Vector2 AlignScrollTouchpad(float dx, float dy)
+    {
+        return MathF.Abs(dx) > MathF.Abs(dy) ? new Vector2(dx, 0) : new Vector2(0, dy);
+    }
     
     private void DispatchScroll(IMouse mouse, ScrollWheel wheel)
     {
@@ -748,10 +658,14 @@ public class Window : IDisposable
             if (!child.Enabled || !child.Scrollable) continue;
             var ht = child.Hittest(x, y);
             if (!ht) continue;
+
+            var vec = AlignScrollTouchpad(wheel.X * 10, wheel.Y * 10);
             
-            child.MouseEvents.OnScroll?.Invoke(wheel.X * 10 * ScrollMod, wheel.Y * 10 * ScrollMod); // из-за *0.1f в коде глфв
+            child.MouseEvents.OnScroll?.Invoke(vec.X * ScrollMod, vec.Y * ScrollMod); // из-за *0.1f в коде глфв
             break;
         }
+        
+        DispatchMouseHover(null, new Vector2(x, y));
 
         WakeLoop();
     }

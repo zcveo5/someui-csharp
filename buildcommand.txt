@@ -1,0 +1,1 @@
+dotnet build someui/someui.csproj -c Release --no-restore

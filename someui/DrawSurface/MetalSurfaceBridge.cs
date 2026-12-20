@@ -62,10 +62,22 @@ public class MetalSurfaceBridge : ISurfaceBridge
         objc_msgSend_nuint(_metalLayer, sel_registerName("setPixelFormat:"), MTLPixelFormatBGRA8Unorm);
         objc_msgSend_bool(_metalLayer, sel_registerName("setFramebufferOnly:"), false); // Skia иногда читает из target (например, при блендинге)
 
-        // 2. Вешаем слой на contentView окна NSWindow
+// Не растягиваем старый кадр при ресайзе, пустую зону заливаем цветом
+        IntPtr gravity = objc_msgSend_string(objc_getClass("NSString"), sel_registerName("stringWithUTF8String:"), "topLeft");
+        objc_msgSend_IntPtr(_metalLayer, sel_registerName("setContentsGravity:"), gravity);
+
+        IntPtr nsColor = objc_msgSend(objc_getClass("NSColor"), sel_registerName("blackColor")); // или "whiteColor"
+        IntPtr cgColor = objc_msgSend(nsColor, sel_registerName("CGColor"));
+        objc_msgSend_IntPtr(_metalLayer, sel_registerName("setBackgroundColor:"), cgColor);
+
+// 2. Вешаем слой на contentView окна NSWindow
         IntPtr contentView = objc_msgSend(nsWindowHandle, sel_registerName("contentView"));
         objc_msgSend_bool(contentView, sel_registerName("setWantsLayer:"), true);
         objc_msgSend_IntPtr(contentView, sel_registerName("setLayer:"), _metalLayer);
+        objc_msgSend_nuint(contentView, sel_registerName("setLayerContentsPlacement:"), 1); // NSViewLayerContentsPlacementTopLeft
+
+// Цвет фона самого окна (на случай, если рамка обгонит слой при быстром ресайзе)
+        objc_msgSend_IntPtr(nsWindowHandle, sel_registerName("setBackgroundColor:"), nsColor);
 
         // 3. Инициализируем Skia GRContext поверх Metal
         _properties = props;
@@ -178,6 +190,12 @@ public class MetalSurfaceBridge : ISurfaceBridge
 
     [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
     private static extern void objc_msgSend_CGSize(IntPtr receiver, IntPtr selector, CGSize arg1);
+    
+    [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")]
+    private static extern IntPtr objc_msgSend_string(
+        IntPtr receiver,
+        IntPtr selector,
+        [MarshalAs(UnmanagedType.LPUTF8Str)] string utf8);
 }
 #else
 public class MetalSurfaceBridge(Window window, SKSurfaceProperties p) : RasterSurfaceBridge(p);

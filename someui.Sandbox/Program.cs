@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.Globalization;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -10,7 +11,9 @@ using SkiaSharp;
 using someui.Animators;
 using someui.DrawSurface;
 using someui;
-using Button = someui.Button;
+using someui.Widget;
+using someui.Widget.Widgets;
+using Button = someui.Widget.Widgets.Button;
 using Window = someui.Window;
 
 namespace someui.Sandbox;
@@ -419,7 +422,7 @@ class MenuContainer : Container
 }
 
 
-class Slider : SceneWidget, IDisposable
+class Slider : SceneWidget
 {
     private float _from;
     private float _to;
@@ -518,14 +521,15 @@ class Slider : SceneWidget, IDisposable
         ctx.DrawCircle(thumbX, centerY, thumbRadius, _thumbPaint);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
+        base.Dispose();
         _trackBgPaint.Dispose();
         _trackFillPaint.Dispose();
         _thumbPaint.Dispose();
     }
 }
-public class Notifications(SceneWidget parent) : SceneWidget(parent)
+public class Notifications(SceneWidget parent) : SceneWidget(parent), IDebuggable
 {
     public void NotifyText(string text)
     {
@@ -539,14 +543,14 @@ public class Notifications(SceneWidget parent) : SceneWidget(parent)
             widget.SetParent(this);
         widget.Place(PlacementConfig.Auto);
         if (timeout < 0) return;
-        RealWindow?.CallAfter(() => DestroyWrapper(widget, destroy), timeout);
+        someui.Window.CallAfter(() => DestroyWrapper(widget, destroy), timeout);
     }
 
     public void DestroyWrapper(SceneWidget widget, bool destroy)
     {
         if (widget.Hittest(widget.RealWindow?.CursorX ?? 0, widget.RealWindow?.CursorY ?? 0))
         {
-            RealWindow?.CallAfter(() => DestroyWrapper(widget, destroy), 1f);
+            someui.Window.CallAfter(() => DestroyWrapper(widget, destroy), 1f);
             return;
         }
 
@@ -559,6 +563,11 @@ public class Notifications(SceneWidget parent) : SceneWidget(parent)
                 widget.Enabled = false;
                 break;
         }
+    }
+
+    public void CreateUi(SceneWidget parent)
+    {
+        parent.CreateButton("Create Test hello", () => NotifyText("Hello world!"));
     }
 }
 
@@ -629,7 +638,7 @@ public static class Program
                 menuWindow.Show();
                 menuWindow.InvalidateScene();
                 menuWindow.SetPosition((int)(rootWindow.X + x), (int)(rootWindow.Y + y));
-                Console.WriteLine($"Open MENU for {menuContent}");
+                //Console.WriteLine($"Open MENU for {menuContent}");
             }
             else
             {
@@ -715,6 +724,8 @@ public static class Program
         //DebugLogger.EnabledHover = true;
         //DebugLogger.Initialize();
         
+        Label.DefaultFontChain.Add("Dash");
+        
         if (!Directory.Exists(ImagesDir))
             Directory.CreateDirectory(ImagesDir);
 
@@ -725,26 +736,49 @@ public static class Program
         
         FontManager.FontLookup.Add(fontDir);
         
-        var wnd1 = Window.MakeWithRootWidget("MetalTest",1000, 800);
+        var wnd1 = Window.MakeWithRootWidget(null,1000, 800);
         rootWindow = wnd1; 
-        var wndMenu = Window.MakeWithRootWidget("Menu", optionsExtend: (ops) =>
-        {
-            ops.API = new GraphicsAPI(ContextAPI.None, new APIVersion());
-            ops.WindowBorder = WindowBorder.Hidden;
-            return ops;
-        }, surfaceBridge: (wnd, p) => new RasterSurfaceBridge(p));
-        menuWindow = wndMenu;
-        wndMenu.Window.GetWindow().FocusChanged += b =>
-        {
-            if (!b) wndMenu.Window.Hide();
-        };
-        wndMenu.Window.Hide();
-        wndMenu.Window.Propagate = true;
         wnd1.Window.Propagate = false;
         wnd1.Window.GetWindow().FileDrop += OverlayAddFile;
-        
-        rootWindow.Window.AddBehavior(new WindowDebugBehavior());
-        
+
+        var debugBhv = new WindowDebugBehavior();
+        rootWindow.Window.AddBehavior(debugBhv);
+
+        var fontsDebug = debugBhv.GetPager().CreatePage("Fonts");
+
+        fontsDebug.CreateLabel($"DefaultFontChain:\n{string.Join("\n", Label.DefaultFontChain)}\n(From bottom to up)");
+        fontsDebug.CreateLabel($"DefaultFontSize: {Label.DefaultFontSize}");
+
+        fontsDebug.CreateButton("Check availability", () =>
+        {
+            var ov = WindowDebugBehavior.Ask(rootWindow.Window);
+            var pc = PlacementConfig.Auto;
+            pc.HoriAnchor = HoriAnchor.Center;
+            pc.VertAnchor = VertAnchor.Center;
+            var root = new SceneWidget(ov, rootWindow.Window);
+            root.Place(pc);
+            var availText = "";
+            var collection = new List<string>(Label.DefaultFontChain);
+            collection.Reverse();
+            var lastAvail = collection.Count - 1;
+            for (int i = 0; i < collection.Count; i++)
+            {
+                var fontName = collection[i];
+                var avail = FontManager.TypefaceCache.ContainsKey(fontName);
+                if (avail && lastAvail > i)
+                    lastAvail = i;
+                if (!avail && lastAvail < i)
+                    availText += $"{fontName}: Not tried\n";
+                else if (!avail && lastAvail >= i)
+                    availText += $"{fontName}: No\n";
+                else
+                    availText += $"{fontName}: Yes\n";
+            }
+            root.CreateLabel(availText);
+            var buttons = root.CreateContainer();
+            buttons.ChildrenPlacementConfig.ChildDirection = Direction.Row;
+            buttons.CreateButton("Ok", ov.Dispose);
+        });
         
         var wndControls = new BlurCnt(wnd1.Widget, SKColors.Gray.WithAlpha(127), 30)
         {
@@ -779,15 +813,6 @@ public static class Program
         reloadImgsBtn.Place(PlacementConfig.Auto);
         
         ReloadImages(cnt);
-
-        wndMenu.Window.KeyboardChar += (kb, chr) =>
-        {
-            if (chr == 'D' && kb.IsKeyPressed(Key.ShiftLeft) && kb.IsKeyPressed(Key.C))
-            {
-                Console.WriteLine("DUMP:");
-                Collect(wndMenu.Widget);
-            }
-        };
         
         wnd1.Window.KeyboardChar += (kb, chr) =>
         {
@@ -816,9 +841,10 @@ public static class Program
         var notifications = new Notifications(wnd1.Widget);
         notifications.Clickable = false;
         notifications.Hoverable = false;
+        notifications.Place(new PlacementConfig(PlacementValue.Fixed(0), PlacementValue.Fixed(0), PlacementValue.Auto(), PlacementValue.Auto()));
 
         notifications.NotifyText("Shift+Esc+Q - Image controls");
-        wnd1.Window.CallAfter(() => cnt.RebuildScene(), 0.4f);
+        Window.CallAfter(() => cnt.RebuildScene(), 0.4f);
 
         FontManager.Find("Inter", out var interTf, false);
         FontManager.Find("JetBrainsMono", out var jbMonoTf, false);
@@ -944,8 +970,8 @@ public static class Program
                 }
                 
             };
-            
-            rootWindow.Window.CallSoon(upd);
+
+            Window.CallSoon(upd);
         });
         
         _ = Task.Run(async () =>
@@ -953,15 +979,15 @@ public static class Program
             try
             {
                 await DownloadFileAsync(_httpClient, url, savePath, progress);
-                rootWindow.Window.CallSoon(() => lbl.Text = $"OK: saved at {savePath}");
-                rootWindow.Window.CallAfter(() => notifications.DestroyWrapper(downloadCnt, false),5f);
+                Window.CallSoon(() => lbl.Text = $"OK: saved at {savePath}");
+                Window.CallAfter(() => notifications.DestroyWrapper(downloadCnt, false),5f);
                 if (downloaded is not null)
-                    rootWindow.Window.CallSoon(() => downloaded(savePath));
+                    Window.CallSoon(() => downloaded(savePath));
             }
             catch (Exception ex)
             {
-                rootWindow.Window.CallSoon(() => lbl.Text = $"Error: {ex.Message}");
-                rootWindow.Window.CallAfter(() => notifications.DestroyWrapper(downloadCnt, false),5f);
+                Window.CallSoon(() => lbl.Text = $"Error: {ex.Message}");
+                Window.CallAfter(() => notifications.DestroyWrapper(downloadCnt, false),5f);
             }
         });
     }

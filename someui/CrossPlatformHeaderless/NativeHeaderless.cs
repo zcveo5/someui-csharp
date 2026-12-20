@@ -1,11 +1,17 @@
 ﻿using System;
+using System.Numerics;
+using someui.Widget;
 
 namespace someui.CrossPlatformHeaderless;
 
-public interface INativeHeaderless : IDisposable
+public abstract class NativeHeaderless : IDisposable
 {
-    void SetHeaderWidget(BaseWidget? wdg);
-    void SetMaximizeWidget(BaseWidget? wdg);
-    void Enable();
-    void Disable();
+    public abstract void Enable();
+    public abstract void Disable();
+    
+    public virtual void StartWindowDrag() {}
+    public virtual void HandleHeaderDoubleClick() {}
+    
+    public abstract Vector2 GetSystemButtonsSize();
+    public void Dispose() { }
 }

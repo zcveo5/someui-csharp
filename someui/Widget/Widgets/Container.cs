@@ -1,6 +1,6 @@
 ﻿using SkiaSharp;
 
-namespace someui;
+namespace someui.Widget.Widgets;
 
 public class Container(BaseWidget? parent, SKColor? color = null, bool counter = false) : SceneWidget(parent)
 {

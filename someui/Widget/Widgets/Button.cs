@@ -1,7 +1,7 @@
 ﻿using System;
 using SkiaSharp;
 
-namespace someui;
+namespace someui.Widget.Widgets;
 
 public class Button : Label
 {
@@ -55,7 +55,7 @@ public class Button : Label
 
     public Action GetCommandAction() => Command;
     
-    public Button(BaseWidget parent, string text, Action? command, string fontFamily = "Default", int fontSize = 14,
+    public Button(BaseWidget parent, string text, Action? command, string? fontFamily = null, float? fontSize = null,
         SKTypeface? typeface = null,
         SKFont? font = null, 
         SKColor? textColor = null, 

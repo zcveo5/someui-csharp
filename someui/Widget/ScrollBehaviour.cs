@@ -1,5 +1,6 @@
 ﻿using System.Numerics;
 using someui.Animators;
+using someui.Widget;
 
 namespace someui;
 
@@ -19,8 +20,8 @@ public class ScrollBehaviour : WidgetBehavior
     {
         if (_widget == null) return new Vector2(x, y);
 
-        var maxX = Math.Min(0, (-_widget.PeakX1Child?.ActualX1 ?? 0) + _widget.ActualWidth);
-        var maxY = Math.Min(0, (-_widget.PeakY1Child?.ActualY1 ?? 0) + _widget.ActualHeight);
+        var maxX = Math.Min(0, (-_widget.HintWidth) + _widget.ActualWidth);
+        var maxY = Math.Min(0, (-_widget.HintHeight) + _widget.ActualHeight);
         
         var clampX = Math.Clamp(x, maxX, 0);
         var clampY = Math.Clamp(y, maxY, 0);
@@ -32,6 +33,7 @@ public class ScrollBehaviour : WidgetBehavior
     {
         if (_widget == null) return;
         var clamped = ClampScroll(x, y);
+        // Console.WriteLine($"{_widget} scroll: {clamped} <- {x} {y} | {_widget.PeakY1Child} {_widget.PeakX1Child} {_widget.ActualHeight}");
         _widget.ChildrenScrollOffset.X = clamped.X;
         _widget.ChildrenScrollOffset.Y = clamped.Y;
         _widget.RebuildGlobalTree();
@@ -109,6 +111,6 @@ public class ScrollBehaviour : WidgetBehavior
         if (widget.Parent != _widget) return;
         if (_widget == null) return;
         
-        SetScroll(-widget.ActualX + _widget.ActualWidth / 2, -widget.ActualY + _widget.ActualHeight / 2);
+        AnimatedScroll(-widget.ActualX + _widget.ActualWidth / 2, -widget.ActualY + _widget.ActualHeight / 2);
     }
 }

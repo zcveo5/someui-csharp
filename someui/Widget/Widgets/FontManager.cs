@@ -4,7 +4,7 @@ using System.IO;
 using System.Reflection;
 using SkiaSharp;
 
-namespace someui;
+namespace someui.Widget.Widgets;
 
 public static class FontManager
 {
@@ -84,12 +84,40 @@ public static class FontManager
             TypefaceCache[familyName] = value;
     }
 
-    public static SKTypeface GetFromFamilyName(string familyName, SKFontStyle? style = null)
+    public static SKTypeface GetFromFamilyName(string familyName, SKFontStyle? style = null, bool throwNotFound = false)
     {
         if (OverrideToDefault || familyName == "Default") return SKTypeface.Default;
         
         Find(familyName, out var found, checkCache: true, style: style);
+
+        if (found == null && throwNotFound)
+            throw new KeyNotFoundException(familyName);
+        
         return found ?? SKTypeface.Default;
+    }
+    
+    /// <summary>
+    /// Returns first found typeface that is not SKTypeface.Default. Similar to CSS font-family
+    /// If all was not found, returns SKTypeface.Default
+    /// </summary>
+    /// <param name="fontChain">The font chain</param>
+    /// <returns>A Typeface</returns>
+    public static SKTypeface GetFromFamilyNameFromChain(IEnumerable<string> fontChain)
+    {
+        if (OverrideToDefault) return SKTypeface.Default;
+
+        foreach (var familyName in fontChain)
+        {
+            try
+            {
+                var tf = GetFromFamilyName(familyName, throwNotFound: true);
+                return tf;
+            }
+            catch (KeyNotFoundException)
+            { }
+        }
+
+        return SKTypeface.Default;
     }
 
     private static SKTypeface? TryLoadFromAssembly(string key)

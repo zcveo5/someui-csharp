@@ -1,10 +1,12 @@
-﻿using System.Runtime.InteropServices;
+﻿using System.Numerics;
+using System.Runtime.InteropServices;
 using Silk.NET.Windowing;
+using someui.Widget;
 
 namespace someui.CrossPlatformHeaderless;
 
-#if WINDOWS
-public class Win32Headerless : INativeHeaderless
+
+public class Win32Headerless : NativeHeaderless
 {
     private readonly IntPtr _hwnd;
     private readonly IntPtr _oldWndProcPtr;
@@ -18,12 +20,12 @@ public class Win32Headerless : INativeHeaderless
 
     private delegate IntPtr WNDPROC(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam);
 
-    public Win32Headerless(IWindow wnd, BaseWidget? maxiButton)
+    public Win32Headerless(IWindow wnd)
     {
         var hwnd = wnd.Native!.Win32!.Value.Hwnd;
         
         _hwnd = hwnd;
-        _maxiButton = maxiButton;
+        _maxiButton = null;
 
         UpdateResizePadding();
 
@@ -43,8 +45,8 @@ public class Win32Headerless : INativeHeaderless
             0x0020 /* SWP_FRAMECHANGED */ | 0x0001 | 0x0002 | 0x0004 | 0x0008);
     }
 
-    public void Enable() => _enabled = true;
-    public void Disable() => _enabled = false;
+    public override void Enable() => _enabled = true;
+    public override void Disable() => _enabled = false;
 
     public void SetHeaderWidget(BaseWidget? wdg) => _header = wdg;
     public void SetMaximizeWidget(BaseWidget? wdg) => _maxiButton = wdg;
@@ -185,13 +187,16 @@ public class Win32Headerless : INativeHeaderless
     {
         [MarshalAs(UnmanagedType.ByValArray, SizeConst = 3)]
         public RECT[] rgrc;
-    
-        // В Windows эта структура содержит указатель на WINDOWPOS в конце.
-        // Если его пропустить, смещение массива rgrc внутри памяти сбивается.
+        
         public IntPtr lppos; 
     }
 
     private static IntPtr MAKELPARAM(int low, int high) => (IntPtr)((high << 16) | (low & 0xFFFF));
+
+    public override Vector2 GetSystemButtonsSize()
+    {
+        return new Vector2(0, 0); // потом
+    }
 
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr SetWindowLongPtr(IntPtr hWnd, int nIndex, IntPtr dwNewLong);
     [DllImport("user32.dll", SetLastError = true)] private static extern IntPtr CallWindowProc(IntPtr lpPrevWndFunc, IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
@@ -207,5 +212,3 @@ public class Win32Headerless : INativeHeaderless
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
     [DllImport("kernel32.dll")] private static extern void SetLastError(int dwError);
 }
-
-#endif

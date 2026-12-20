@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
@@ -7,6 +8,33 @@ namespace someui.CABIBinds;
 
 public static class NativeHandles
 {
+    private static readonly ConcurrentQueue<string> _errors = new();
+    private static readonly ConditionalWeakTable<object, HandleEntry> _table = new();
+    
+    private sealed class HandleEntry(IntPtr ptr)
+    {
+        public IntPtr Ptr { get; } = ptr;
+    }
+    
+    public static IntPtr GetOrAllocHandle(object? obj)
+    {
+        if (obj is null) return IntPtr.Zero;
+
+        return _table.GetValue(obj, static o =>
+        {
+            var ptr = GCHandle.ToIntPtr(GCHandle.Alloc(o));
+            return new HandleEntry(ptr);
+        }).Ptr;
+    }
+
+    public static void PushError(string error) => _errors.Enqueue(error);
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)], EntryPoint = "someui_fetch_error")]
+    public static IntPtr FetchError()
+    {
+        return _errors.TryDequeue(out var err) ? GetStringPtr(err) : IntPtr.Zero;
+    }
+    
     public static string ReadString(IntPtr strPtr)
     {
         if (strPtr == IntPtr.Zero) return "";
@@ -18,7 +46,7 @@ public static class NativeHandles
         return Marshal.StringToCoTaskMemUTF8(str);
     }
     
-    [UnmanagedCallersOnly(EntryPoint = "someui_free_string", CallConvs = [typeof(CallConvCdecl)])]
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)], EntryPoint = "someui_free_string")]
     public static void FreeString(IntPtr ptr)
     {
         if (ptr != IntPtr.Zero)
@@ -27,8 +55,7 @@ public static class NativeHandles
     
     public static IntPtr AllocHandle(object? obj)
     {
-        if (obj is null) return IntPtr.Zero;
-        return GCHandle.ToIntPtr(GCHandle.Alloc(obj));
+        return GetOrAllocHandle(obj);
     }
 
     public static bool TryGet<T>(IntPtr ptr, out T? value) where T : class

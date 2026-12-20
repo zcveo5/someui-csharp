@@ -1,6 +1,9 @@
 ﻿using Silk.NET.Input;
 using Silk.NET.Windowing;
 using SkiaSharp;
+using someui.Widget;
+using someui.Widget.Widgets;
+using Button = someui.Widget.Widgets.Button;
 
 namespace someui;
 
@@ -57,7 +60,8 @@ public class ContextMenu : IDisposable
                 opts.IsVisible = false;
                 return opts;
             },
-            headerless: false
+            headerless: false,
+            windowMenu: false
         );
 
         res.Widget.ChildrenPlacementConfig.Margins = new Margins() { Left = 5, Top = 5, Right = 5, };
@@ -110,6 +114,8 @@ public class ContextMenu : IDisposable
     {
         var itemList = new List<ContextMenuItem>(items);
 
+        if (itemList.Count == 0) return;
+        
         foreach (var child in new List<BaseWidget>(_root.Children))
             child.Dispose();
             

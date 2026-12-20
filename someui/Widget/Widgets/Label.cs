@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
 using SkiaSharp;
 
-namespace someui;
+namespace someui.Widget.Widgets;
+
 
 public struct Paddings(float left, float top, float right, float bottom)
 {
@@ -47,7 +49,7 @@ public class Label : SceneWidget
     } = "";
 
     private List<BakedTextblob> _blobs = new();
-    private readonly SKFont _font;
+    private SKFont _font;
     private readonly SKPaint _textPaint;
     protected readonly SKPaint BackgroundPaint;
     private bool _dirtyBlob = true;
@@ -83,19 +85,42 @@ public class Label : SceneWidget
         }
     }
 
-    public readonly int FontSize;
+    private static Action? _updateFields;
+
+    public static float DefaultFontSize = 14;
+
+    public float? FontSize
+    {
+        get;
+        set
+        {
+            field = value;
+            _font?.Size = RealFontSize;
+        }
+    }
+
+    private float RealFontSize => FontSize ?? DefaultFontSize;
+
+    private SKTypeface _typeface;
+
+    public static List<string> DefaultFontChain = ["Default", "Segoe UI", "Arial", "Inter"];
+    public List<string> FontChain;
     
     public float LineSize()
     {
-        if (_blobs.Count == 0) return FontSize * 1.5f;
+        if (_blobs.Count == 0) return RealFontSize * 1.5f;
         _font.GetFontMetrics(out var metrics);
         return MathF.Round( metrics.Descent - metrics.Ascent + metrics.Leading);
     }
     
-    public Label(BaseWidget parent, string text, string fontFamily = "Default", int fontSize = 14, SKTypeface? typeface = null, 
+    public Label(BaseWidget parent, string text, string? fontFamily = null, float? fontSize = null, SKTypeface? typeface = null, 
         SKFont? font = null, SKColor? textColor = null, SKColor? backgroundColor = null, 
         TextVAlign vertAlign = TextVAlign.Left, TextHAlign horiAlign = TextHAlign.Top) : base(parent)
     {
+        FontChain = new List<string>(DefaultFontChain);
+        if (fontFamily is not null)
+            FontChain.Add(fontFamily);
+
         FontSize = fontSize;
         VertAlign = vertAlign;
         HoriAlign = horiAlign;
@@ -103,9 +128,9 @@ public class Label : SceneWidget
         ChildrenPlacementConfig.Propagate = false;
         _textPaint = new SKPaint {Color = textColor ?? SKColors.White};
         BackgroundPaint = new SKPaint { Color = backgroundColor ?? SKColors.Gray };
-
-        var realTf = typeface ?? FontManager.GetFromFamilyName(fontFamily);
-        _font = new SKFont(realTf, fontSize)
+        FontChain.Reverse();
+        _typeface = typeface ?? FontManager.GetFromFamilyNameFromChain(FontChain);
+        _font = new SKFont(_typeface, RealFontSize)
         {
             Edging = SKFontEdging.Antialias,
             Subpixel = true,
@@ -139,6 +164,7 @@ public class Label : SceneWidget
         _dirtyBlob = true;
         RebuildBlob();
         RealWindow?.Invalidate();
+        InvalidateScene();
     }
     
     public void SetTextColor(SKColor newColor)
@@ -163,7 +189,11 @@ public class Label : SceneWidget
     public SKColor TextColor
     {
         get => _textPaint.Color;
-        set => _textPaint.Color = value;
+        set
+        {
+            _textPaint.Color = value;
+            RealWindow?.Invalidate();
+        }
     }
 
     private void RebuildBlob()
@@ -235,7 +265,7 @@ public class Label : SceneWidget
     }
 
     public static bool DeepDebug = false;
-    private string blobsPosition;
+    private string blobsPosition = "";
 
     protected override void DrawContent(SKCanvas ctx, SKSurface surface)
     {
@@ -292,6 +322,6 @@ public class Label : SceneWidget
     public override string? GetDebugString()
     {
         if (!Alive) return "Destroyed";
-        return (base.GetDebugString() ?? "") + $"Text: \"{Text}\"\nFont: {_font.Typeface.FamilyName}\nFSize: {_font.Size}\nBG: {BgColor}\nFG (Text): {TextColor}" + (DeepDebug ? blobsPosition : "");
+        return (base.GetDebugString() ?? "") + $"Font: {_font.Typeface.FamilyName}\nFSize: {_font.Size}\nBG: {BgColor}\nFG (Text): {TextColor}" + (DeepDebug ? blobsPosition : "");
     }
 }

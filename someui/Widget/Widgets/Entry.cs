@@ -2,7 +2,7 @@
 using Silk.NET.Input;
 using SkiaSharp;
 
-namespace someui;
+namespace someui.Widget.Widgets;
 
 public class Entry : Button
 {
@@ -26,8 +26,8 @@ public class Entry : Button
     public Entry(
         SceneWidget parent,
         string initialValue,
-        Action<string>? onEnter,
-        Action<string>? onValue,
+        Action<string>? onEnter = null,
+        Action<string>? onValue = null,
         string fontFamily = "Default",
         int fontSize = 14,
         SKTypeface? typeface = null,
@@ -278,27 +278,9 @@ public class Entry : Button
 
     protected override void DrawContent(SKCanvas ctx, SKSurface surface)
     {
-        // Если Label в твоём проекте сам рисует текст, проверь, не дублирует ли он его:
-        // при необходимости вынеси отрисовку фона/рамки в DrawSelfBackdrop (как в Button),
-        // а здесь рисуй текст со сдвигом _scrollX и курсор через DrawLine.
-        float viewWidth = GetViewWidth();
-        float clipLeft = PaddingLeft;
-        float clipTop = 0f;
-        float clipRight = PaddingLeft + viewWidth;
-        float clipBottom = MathF.Max(0f, ActualHeight);
-
-        ctx.Save();
-        ctx.ClipRect(new SKRect(clipLeft, clipTop, clipRight, clipBottom));
-
+        base.DrawContent(ctx, surface);
+        
         float originX = PaddingLeft + _scrollX;
-        float baselineY = ActualHeight * 0.5f + _font.Size * 0.35f;
-
-        var text = Text ?? string.Empty;
-        if (!string.IsNullOrEmpty(text))
-        {
-            using var paint = new SKPaint { Color = SKColors.White, IsAntialias = true };
-            ctx.DrawText(text, originX, baselineY, SKTextAlign.Left, _font, paint);
-        }
 
         if (_isFocused && _glyphOffsets.Length > 0)
         {
@@ -314,8 +296,6 @@ public class Entry : Button
 
             ctx.DrawLine(caretX, topY, caretX, bottomY, _caretPaint);
         }
-
-        ctx.Restore();
     }
 
     public override void Dispose()

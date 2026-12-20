@@ -3,7 +3,7 @@ using SkiaSharp;
 using someui;
 using someui.Animators;
 
-namespace someui;
+namespace someui.Widget.Widgets;
 
 public class Switch : SceneWidget
 {
@@ -69,8 +69,7 @@ public class Switch : SceneWidget
             IsAntialias = true
         };
 
-        RequiredWidth = 48;
-        RequiredHeight = 24;
+        SetSize(48, 24);
 
         var win = RealWindow ?? parent.RealWindow!;
         _innerAnim = new Animator1D(win, v => { _renderInnerAt = v; }, epsilon: 0.1f, smoothTime: 0.08f);
@@ -118,5 +117,10 @@ public class Switch : SceneWidget
 
         // Ползунок
         ctx.DrawRoundRect(thumbX, thumbY, thumbSize, thumbSize, thumbRadius, thumbRadius, _fgPaint);
+    }
+
+    public override string? GetDebugString()
+    {
+        return base.GetDebugString() ?? "" + $"\nState: {State}";
     }
 }

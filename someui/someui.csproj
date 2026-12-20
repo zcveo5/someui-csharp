@@ -7,13 +7,19 @@
         <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
         <OutputType>Library</OutputType>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
-        <IsAotCompatible>true</IsAotCompatible>
-        <PublishAot>true</PublishAot>
+        <IsAotCompatible>false</IsAotCompatible>
+        <PublishAot>false</PublishAot>
         <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
+        <RuntimeIdentifiers>osx-arm64</RuntimeIdentifiers>
     </PropertyGroup>
 
-    <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
-        <DefineConstants>TRACE;WINDOWS</DefineConstants>
+    <PropertyGroup>
+        <DefineConstants>TRACE;MACOS</DefineConstants>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-macos'">
+        <SupportedOSPlatformVersion>14.0</SupportedOSPlatformVersion>
+        <ApplicationId>com.zcveo.someui</ApplicationId>
     </PropertyGroup>
     
     <ItemGroup>
@@ -28,13 +34,13 @@
       <PackageReference Include="Vortice.Direct3D12" Version="3.9.0" />
     </ItemGroup>
 
-    <ItemGroup>
+    <!--<ItemGroup>
         <ProjectReference Include="../someui.Generator/someui.Generator.csproj"
                           OutputItemType="Analyzer"
                           ReferenceOutputAssembly="false"
                           PrivateAssets="all"
                           SetTargetFramework="TargetFramework=netstandard2.0" />
-    </ItemGroup>
+    </ItemGroup>-->
 
     <ItemGroup>
         <EmbeddedResource Include="Assets\Inter-Italic.ttf" LogicalName="Fonts.Inter.Italic" />
