@@ -2,7 +2,7 @@ namespace someui.CPUBlitters;
 
 public static class CpuBlitter
 {
-    public static void Present(Window oldWindow, nint buf, int width, int height)
+    public static void Present(SilkWindow oldWindow, nint buf, int width, int height)
     {
         #if WINDOWS
         WinCpuBlitter.Present(oldWindow.GetWindow(), buf, width, height);

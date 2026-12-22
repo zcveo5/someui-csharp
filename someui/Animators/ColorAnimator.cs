@@ -6,7 +6,7 @@ namespace someui.Animators;
 
 public sealed class ColorAnimator
 {
-    private readonly Window _window;
+    private readonly SilkWindow _window;
     private readonly Action<SKColor> _valueCallback;
     private readonly float _smoothTime;
     private readonly float _maxSpeed;
@@ -25,7 +25,7 @@ public sealed class ColorAnimator
     public SKColor Target => ToSkColor(_target);
 
     public ColorAnimator(
-        Window wnd,
+        SilkWindow wnd,
         Action<SKColor> valueCallback,
         float smoothTime = 0.14f,
         float maxSpeed = float.PositiveInfinity,

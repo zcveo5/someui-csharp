@@ -9,7 +9,6 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <IsAotCompatible>false</IsAotCompatible>
         <PublishAot>false</PublishAot>
-        <DefineConstants>$(DefineConstants);WINDOWS</DefineConstants>
         <RuntimeIdentifiers>osx-arm64</RuntimeIdentifiers>
     </PropertyGroup>
 
@@ -41,6 +40,10 @@
                           PrivateAssets="all"
                           SetTargetFramework="TargetFramework=netstandard2.0" />
     </ItemGroup>-->
+
+    <ItemGroup>
+        <ProjectReference Include="../someui.Backend.Macos/someui.Backend.Macos.csproj"/>
+    </ItemGroup>
 
     <ItemGroup>
         <EmbeddedResource Include="Assets\Inter-Italic.ttf" LogicalName="Fonts.Inter.Italic" />

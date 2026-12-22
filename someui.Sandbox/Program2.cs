@@ -17,7 +17,7 @@ public static class Program2
     
     public static void Main2(string[] args)
     {
-        wnd = Window.MakeWithRootWidget();
+        wnd = SilkWindow.MakeWithRootWidget();
         var dbg = new WindowDebugBehavior();
         var bhv = new WindowHeaderlessBehaviour();
         wnd.Window.AddBehavior(bhv);

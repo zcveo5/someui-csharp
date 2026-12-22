@@ -73,7 +73,7 @@ public unsafe class RasterSurfaceBridge : ISurfaceBridge
         _surface = SKSurface.Create(info, (nint)_buffer, rowBytes, _surfaceProperties);
     }
 
-    public void Flush(Window oldWindow)
+    public void Flush(SilkWindow oldWindow)
     {
         if (_surface == null || _buffer == null)
             return;

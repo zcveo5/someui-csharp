@@ -60,7 +60,7 @@ public class OpenGlSurfaceBridge: ISurfaceBridge
         _surface = newSurface;
     }
 
-    public void Flush(Window window)
+    public void Flush(SilkWindow window)
     {
         _surface?.Flush();
         _grContext.Submit(true);

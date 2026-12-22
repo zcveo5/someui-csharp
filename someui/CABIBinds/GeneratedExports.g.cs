@@ -10,7 +10,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return NativeHandles.GetOrAllocHandle(self.RootWidget);
         }
         catch (Exception ex)
@@ -25,7 +25,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             if (!NativeHandles.TryGet<someui.SceneWidget>(value, out var __value) || __value is null) { NativeHandles.PushError("Invalid SceneWidget handle for value"); return; }
             self.RootWidget = __value;
         }
@@ -41,7 +41,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return NativeHandles.GetOrAllocHandle(self.Surface);
         }
         catch (Exception ex)
@@ -56,7 +56,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return NativeHandles.GetStringPtr(self.ToString());
         }
         catch (Exception ex)
@@ -71,7 +71,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return NativeHandles.GetOrAllocHandle(self.ContextMenu);
         }
         catch (Exception ex)
@@ -86,7 +86,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return (byte)(self.Propagate ? 1 : 0);
         }
         catch (Exception ex)
@@ -101,7 +101,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.Propagate = value != 0;
         }
         catch (Exception ex)
@@ -116,7 +116,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.SetSize(width, height);
         }
         catch (Exception ex)
@@ -131,7 +131,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.SetPosition(x, y);
         }
         catch (Exception ex)
@@ -146,7 +146,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return self.X;
         }
         catch (Exception ex)
@@ -161,7 +161,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return self.Y;
         }
         catch (Exception ex)
@@ -176,7 +176,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return self.Width;
         }
         catch (Exception ex)
@@ -191,7 +191,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return self.Height;
         }
         catch (Exception ex)
@@ -206,7 +206,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.Hide();
         }
         catch (Exception ex)
@@ -221,7 +221,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.Show();
         }
         catch (Exception ex)
@@ -236,7 +236,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return (byte)(self.IsVisible ? 1 : 0);
         }
         catch (Exception ex)
@@ -251,7 +251,7 @@ public static class GeneratedExports
     {
         try
         {
-            someui.Window.WakeLoop();
+            someui.SilkWindow.WakeLoop();
         }
         catch (Exception ex)
         {
@@ -266,7 +266,7 @@ public static class GeneratedExports
         try
         {
             var __actionFn = (delegate* unmanaged[Cdecl]<void>)action;
-            someui.Window.CallAfter(() => __actionFn(), afterSec);
+            someui.SilkWindow.CallAfter(() => __actionFn(), afterSec);
         }
         catch (Exception ex)
         {
@@ -281,7 +281,7 @@ public static class GeneratedExports
         try
         {
             var __actionFn = (delegate* unmanaged[Cdecl]<void>)action;
-            someui.Window.CallSoon(() => __actionFn());
+            someui.SilkWindow.CallSoon(() => __actionFn());
         }
         catch (Exception ex)
         {
@@ -295,7 +295,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.Invalidate();
         }
         catch (Exception ex)
@@ -310,7 +310,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.InvalidateScene();
         }
         catch (Exception ex)
@@ -325,7 +325,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.InvalidateFlat();
         }
         catch (Exception ex)
@@ -340,7 +340,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return (byte)(self.RunOnce() ? 1 : 0);
         }
         catch (Exception ex)
@@ -355,7 +355,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.OnlyDispose();
         }
         catch (Exception ex)
@@ -370,7 +370,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.Dispose();
         }
         catch (Exception ex)
@@ -385,7 +385,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return; }
             self.Run();
         }
         catch (Exception ex)
@@ -400,7 +400,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return self.CursorX;
         }
         catch (Exception ex)
@@ -415,7 +415,7 @@ public static class GeneratedExports
     {
         try
         {
-            if (!NativeHandles.TryGet<someui.Window>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
+            if (!NativeHandles.TryGet<someui.SilkWindow>(selfPtr, out var self) || self is null) { NativeHandles.PushError("Invalid Window handle"); return default; }
             return self.CursorY;
         }
         catch (Exception ex)

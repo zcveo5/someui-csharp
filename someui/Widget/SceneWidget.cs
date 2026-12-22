@@ -149,7 +149,7 @@ public class SceneWidget : BaseWidget, IDebuggable
         }
     }
 
-    public SceneWidget(BaseWidget? parent, Window? realWindow = null) : base(parent, realWindow)
+    public SceneWidget(BaseWidget? parent, SilkWindow? realWindow = null) : base(parent, realWindow)
     {
         OnResize += InvalidateScene;
         OnRepos += InvalidateScene;

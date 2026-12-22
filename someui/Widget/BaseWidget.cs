@@ -8,7 +8,7 @@ using someui.Animators;
 
 namespace someui.Widget;
 
-internal static class WidgetStatic
+public static class WidgetStatic
 {
     private static int _widgetId;
 
@@ -98,7 +98,7 @@ public class BaseWidget : IDisposable
     public string Name;
     public BaseWidget? Parent { get; private set; }
     public BaseWidget Window { get; private set; }
-    public Window? RealWindow;
+    public SilkWindow? RealWindow;
 
     private readonly List<BaseWidget> _children = [];
 
@@ -254,7 +254,7 @@ public class BaseWidget : IDisposable
 
     public List<Func<IEnumerable<ContextMenuItem>>?> Menu = new();
     
-    public BaseWidget(BaseWidget? parent, Window? realWindow = null)
+    public BaseWidget(BaseWidget? parent, SilkWindow? realWindow = null)
     {
         DefaultBehaviors.ForEach((func) =>
         {
@@ -319,7 +319,7 @@ public class BaseWidget : IDisposable
 
     public BaseWidget Real;
 
-    public event Action<Window>? OnWindowChange;
+    public event Action<SilkWindow>? OnWindowChange;
 
     public void SetParent(BaseWidget parent)
     {
@@ -438,7 +438,7 @@ public class BaseWidget : IDisposable
         if (_plannedScrollRebuild) return;
 
         _plannedScrollRebuild = true;
-        someui.Window.CallSoon(() =>
+        someui.SilkWindow.CallSoon(() =>
         {
             _plannedScrollRebuild = false;
             RebuildScrollBounds();

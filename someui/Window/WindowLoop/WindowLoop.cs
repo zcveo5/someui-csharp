@@ -4,7 +4,7 @@ namespace someui;
 
 public static class WindowLoop
 {
-    public static readonly List<Window> Windows = new();
+    public static readonly List<SilkWindow> Windows = new();
 
     private static readonly ConcurrentQueue<Action> _queue = new();
     private static readonly AutoResetEvent _wakeSignal = new(false);

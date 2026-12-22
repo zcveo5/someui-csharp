@@ -34,8 +34,8 @@ public class DragBehaviour : WidgetBehavior
 
         widget.RealWindow?.OnClick += e =>
         {
-            if (e is { Button: MouseButton.Left, IsPress: false })
-                ProcessRelease(e.Pos.X, e.Pos.Y);
+            if (e is { Button: 0, IsPress: false })
+                ProcessRelease(e.Position.X, e.Position.Y);
         };
         
         return;

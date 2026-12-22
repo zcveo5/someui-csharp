@@ -14,7 +14,6 @@ using someui;
 using someui.Widget;
 using someui.Widget.Widgets;
 using Button = someui.Widget.Widgets.Button;
-using Window = someui.Window;
 
 namespace someui.Sandbox;
 
@@ -397,10 +396,10 @@ class GridContainer(BaseWidget parent, SKColor bg, int elementsInRow) : Containe
 
 class MenuContainer : Container
 {
-    private Window _rootWindow;
+    private SilkWindow _rootWindow;
     private SKPaint _counterPaint;
     
-    public MenuContainer(BaseWidget parent, SKColor bg, SKColor counterColor, Window rootWindow) : base(parent, bg)
+    public MenuContainer(BaseWidget parent, SKColor bg, SKColor counterColor, SilkWindow rootWindow) : base(parent, bg)
     {
         _rootWindow = rootWindow;
         _counterPaint = new SKPaint
@@ -543,14 +542,14 @@ public class Notifications(SceneWidget parent) : SceneWidget(parent), IDebuggabl
             widget.SetParent(this);
         widget.Place(PlacementConfig.Auto);
         if (timeout < 0) return;
-        someui.Window.CallAfter(() => DestroyWrapper(widget, destroy), timeout);
+        someui.SilkWindow.CallAfter(() => DestroyWrapper(widget, destroy), timeout);
     }
 
     public void DestroyWrapper(SceneWidget widget, bool destroy)
     {
         if (widget.Hittest(widget.RealWindow?.CursorX ?? 0, widget.RealWindow?.CursorY ?? 0))
         {
-            someui.Window.CallAfter(() => DestroyWrapper(widget, destroy), 1f);
+            someui.SilkWindow.CallAfter(() => DestroyWrapper(widget, destroy), 1f);
             return;
         }
 
@@ -611,7 +610,7 @@ public static class Program
     private static readonly string Home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     private static readonly string ImagesDir = Path.Join(Home, ".someui-tests/Images");
     
-    static void AssignMenu(BaseWidget menuOwner, SceneWidget menuContent, Window rootWindow, Window menuWindow)
+    static void AssignMenu(BaseWidget menuOwner, SceneWidget menuContent, SilkWindow rootWindow, SilkWindow menuWindow)
     {
         menuContent.Tags.Add("$MenuContentWidget");
         menuContent.PlacementConfig.X.Type = PlacementType.FromRequired;
@@ -736,7 +735,7 @@ public static class Program
         
         FontManager.FontLookup.Add(fontDir);
         
-        var wnd1 = Window.MakeWithRootWidget(null,1000, 800);
+        var wnd1 = SilkWindow.MakeWithRootWidget(null,1000, 800);
         rootWindow = wnd1; 
         wnd1.Window.Propagate = false;
         wnd1.Window.GetWindow().FileDrop += OverlayAddFile;
@@ -844,7 +843,7 @@ public static class Program
         notifications.Place(new PlacementConfig(PlacementValue.Fixed(0), PlacementValue.Fixed(0), PlacementValue.Auto(), PlacementValue.Auto()));
 
         notifications.NotifyText("Shift+Esc+Q - Image controls");
-        Window.CallAfter(() => cnt.RebuildScene(), 0.4f);
+        SilkWindow.CallAfter(() => cnt.RebuildScene(), 0.4f);
 
         FontManager.Find("Inter", out var interTf, false);
         FontManager.Find("JetBrainsMono", out var jbMonoTf, false);
@@ -971,7 +970,7 @@ public static class Program
                 
             };
 
-            Window.CallSoon(upd);
+            SilkWindow.CallSoon(upd);
         });
         
         _ = Task.Run(async () =>
@@ -979,15 +978,15 @@ public static class Program
             try
             {
                 await DownloadFileAsync(_httpClient, url, savePath, progress);
-                Window.CallSoon(() => lbl.Text = $"OK: saved at {savePath}");
-                Window.CallAfter(() => notifications.DestroyWrapper(downloadCnt, false),5f);
+                SilkWindow.CallSoon(() => lbl.Text = $"OK: saved at {savePath}");
+                SilkWindow.CallAfter(() => notifications.DestroyWrapper(downloadCnt, false),5f);
                 if (downloaded is not null)
-                    Window.CallSoon(() => downloaded(savePath));
+                    SilkWindow.CallSoon(() => downloaded(savePath));
             }
             catch (Exception ex)
             {
-                Window.CallSoon(() => lbl.Text = $"Error: {ex.Message}");
-                Window.CallAfter(() => notifications.DestroyWrapper(downloadCnt, false),5f);
+                SilkWindow.CallSoon(() => lbl.Text = $"Error: {ex.Message}");
+                SilkWindow.CallAfter(() => notifications.DestroyWrapper(downloadCnt, false),5f);
             }
         });
     }

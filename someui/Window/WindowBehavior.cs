@@ -2,9 +2,9 @@ namespace someui;
 
 public abstract class WindowBehavior
 {
-    public virtual void OnAttach(Window window) {}
-    public virtual void BeforeSceneRebuild(Window window){}
-    public virtual void OnSceneRebuild(Window window){}
-    public virtual void BeforeFlatChange(Window window){}
-    public virtual void OnFlatChange(Window window) {}
+    public virtual void OnAttach(SilkWindow window) {}
+    public virtual void BeforeSceneRebuild(SilkWindow window){}
+    public virtual void OnSceneRebuild(SilkWindow window){}
+    public virtual void BeforeFlatChange(SilkWindow window){}
+    public virtual void OnFlatChange(SilkWindow window) {}
 }

@@ -4,7 +4,7 @@ namespace someui.Animators;
 
 public sealed class Animator1D
 {
-    private readonly Window _window;
+    private readonly SilkWindow _window;
     private readonly Action<float> _valueCallback;
     private readonly float _smoothTime;
     private readonly float _maxSpeed;
@@ -21,7 +21,7 @@ public sealed class Animator1D
     public float Target => _target;
 
     public Animator1D(
-        Window wnd,
+        SilkWindow wnd,
         Action<float> valueCallback,
         float smoothTime = 0.14f,
         float maxSpeed = float.PositiveInfinity,

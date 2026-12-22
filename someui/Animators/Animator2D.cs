@@ -6,7 +6,7 @@ namespace someui.Animators;
 
 public sealed class Animator2D
 {
-    private Window _window;
+    private SilkWindow _window;
     private readonly Action<Vector2> _valueCallback;
     private readonly float _smoothTime;
     private readonly float _maxSpeed;

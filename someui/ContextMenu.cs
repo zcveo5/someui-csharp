@@ -28,8 +28,8 @@ public class Seperator(SceneWidget parent, SKColor color) : SceneWidget(parent)
 
 public class ContextMenu : IDisposable
 {
-    private readonly Window _ownerWindow;
-    private readonly Window _popupWindow;
+    private readonly SilkWindow _ownerWindow;
+    private readonly SilkWindow _popupWindow;
     private readonly SceneWidget _root;
     public float ItemHeight { get; set; } = 28f;
     public float MinWidth { get; set; } = 160f;
@@ -45,11 +45,11 @@ public class ContextMenu : IDisposable
 
     private readonly SKPaint _borderPaint;
 
-    public ContextMenu(Window ownerWindow)
+    public ContextMenu(SilkWindow ownerWindow)
     {
         _ownerWindow = ownerWindow;
 
-        var res = Window.MakeWithRootWidget(
+        var res = SilkWindow.MakeWithRootWidget(
             title: "ContextMenu",
             width: 100,
             height: 100,
@@ -105,7 +105,7 @@ public class ContextMenu : IDisposable
         };
     }
 
-    private void OnOwnerMouseDown(Window wnd, MouseButton btn)
+    private void OnOwnerMouseDown(SilkWindow wnd, MouseButton btn)
     {
         if (_popupWindow.IsVisible)
             Hide();

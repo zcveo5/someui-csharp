@@ -80,7 +80,7 @@ public class Direct3D12SurfaceBridge : ISurfaceBridge
             ?? throw new InvalidOperationException("GRContext.CreateDirect3D вернул null.");
     }
     
-    public Direct3D12SurfaceBridge(Window window, SKSurfaceProperties surfaceProps)
+    public Direct3D12SurfaceBridge(SilkWindow window, SKSurfaceProperties surfaceProps)
         : this(
             window.GetWindow().Native!.Win32!.Value.Hwnd,
             window.GetWindow().FramebufferSize.X,
@@ -173,7 +173,7 @@ public class Direct3D12SurfaceBridge : ISurfaceBridge
         resourceInfo.Dispose();
     }
 
-    public void Flush(Window oldWindow)
+    public void Flush(SilkWindow oldWindow)
     { }
 
     public void Dispose()

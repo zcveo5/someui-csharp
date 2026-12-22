@@ -9,7 +9,7 @@ public interface ISurfaceBridge
     SKSurface? GetSurface();
     GRContext? GetContext();
     void Dispose();
-    void Flush(Window oldWindow);
+    void Flush(SilkWindow oldWindow);
     void Frame(Action<SKSurface> render);
     bool IsEachFrameCall();
     bool IsGPU();

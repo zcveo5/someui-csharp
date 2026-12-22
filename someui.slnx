@@ -4,6 +4,7 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Project Path="someui.Backend.Macos/someui.Backend.Macos.csproj" />
   <!--<Project Path="someui.Generator/someui.Generator.csproj" />-->
   <Project Path="someui.Sandbox/someui.Sandbox.csproj" />
   <Project Path="someui/someui.csproj" />

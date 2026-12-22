@@ -538,7 +538,7 @@ public class Tree : SceneWidget
     private void EnsureWindow()
     {
         if (_childWindow != null) return;
-        _childWindow = someui.Window.MakeWithRootWidget($"Treeview for {RealWindow}");
+        _childWindow = someui.SilkWindow.MakeWithRootWidget($"Treeview for {RealWindow}");
         _childWindow.Value.Window.Propagate = false;
         _childWindow.Value.Window.Hide();
         _childWindow.Value.Window.GetWindow().Closing += () =>
@@ -568,7 +568,7 @@ public class Tree : SceneWidget
         if (_lastCall > DateTime.Now.AddSeconds(-0.5)) return;
         _lastCall = DateTime.Now;
         _lazyScheduled = true;
-        someui.Window.CallAfter(() =>
+        someui.SilkWindow.CallAfter(() =>
         {
             //Console.WriteLine("SceneRebuild");
             _lazyScheduled = false;
@@ -648,7 +648,7 @@ public class WindowDebugBehavior : WindowBehavior
     private Tree _tree;
     private BaseWidget? _selected;
 
-    private Window? _window;
+    private SilkWindow? _window;
 
     private bool _expanded
     {
@@ -703,7 +703,7 @@ public class WindowDebugBehavior : WindowBehavior
         OnSelect?.Invoke(widget);
     }
     
-    public override void OnAttach(Window window)
+    public override void OnAttach(SilkWindow window)
     {
         _window = window;
         //window.Debug = true;
@@ -733,9 +733,9 @@ public class WindowDebugBehavior : WindowBehavior
         tmp.Width = PlacementValue.Relative(1f);
         windowInfo.Place(tmp);
 
-        Window.OnCreate += MakeWindowInfo;
+        SilkWindow.OnCreate += MakeWindowInfo;
 
-        foreach (var wnd in Window.Windows)
+        foreach (var wnd in SilkWindow.Windows)
             MakeWindowInfo(wnd);
         
         MakeSwitch(settings, "Label Simple OW", (b) => Label.OverrideToSimple = b, description:"- Always fallback to SKFont from SKTypeface.Default with size 14\n- Draw Text without SKTextBlob");
@@ -821,7 +821,8 @@ public class WindowDebugBehavior : WindowBehavior
         
         new Label(gcStats, string.Join("\n", fontResourceNames) + $"\nLen: {fontResourceNames.Count}", vertAlign: TextVAlign.Center, horiAlign: TextHAlign.Center)
             .Place(PlacementConfig.Auto);
-
+        
+        #if false
         window.OnClick += (e) =>
         {
             if (e.Caught == null || e.IsPress || e.Button != MouseButton.Right) return;
@@ -842,6 +843,7 @@ public class WindowDebugBehavior : WindowBehavior
             }
             window.ContextMenu?.Show(e.Pos.X, e.Pos.Y, menu);
         };
+#endif
         
         return;
 
@@ -871,7 +873,7 @@ public class WindowDebugBehavior : WindowBehavior
 
     private Container windowInfo;
 
-    private void MakeWindowInfo(Window wnd)
+    private void MakeWindowInfo(SilkWindow wnd)
     {
         var fbSize = wnd.GetWindow().FramebufferSize;
 
@@ -954,7 +956,7 @@ public class WindowDebugBehavior : WindowBehavior
         return cnt;
     }
     
-    public static Container Ask(Window window)
+    public static Container Ask(SilkWindow window)
     {
         var overlay = new BlurContainer(window.RootWidget, SKColors.DimGray.WithAlpha(127), 12f);
         overlay.Place(PlacementConfig.FullParent);

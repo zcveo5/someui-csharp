@@ -1,0 +1,27 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+    <PropertyGroup>
+        <TargetFramework>net11.0-macos</TargetFramework>
+        <OutputType>Exe</OutputType>
+        <ImplicitUsings>enable</ImplicitUsings>
+        <Nullable>enable</Nullable>
+        <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="../someui/someui.csproj"/>
+    </ItemGroup>
+
+    <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+        <MtouchLink>None</MtouchLink>
+        <MtouchExtraArgs>--registrar:dynamic</MtouchExtraArgs>
+        <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
+        <LinkMode>None</LinkMode>
+    </PropertyGroup>
+
+    <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-macos'">
+        <ApplicationId>com.zcveo.someui-backend-test</ApplicationId>
+        <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
+    </PropertyGroup>
+
+</Project>

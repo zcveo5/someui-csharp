@@ -22,7 +22,7 @@ public static class Program1
     
     public static void Main1(string[] args)
     {
-        var wnd = Window.MakeWithRootWidget();
+        var wnd = SilkWindow.MakeWithRootWidget();
         wnd.Window.BgColor = 0;
         wnd.Window.AddBehavior(new WindowDebugBehavior());
 

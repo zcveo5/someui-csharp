@@ -23,7 +23,7 @@ public class WindowHeaderlessBehaviour : WindowBehavior
         }
     }
     
-    public override void OnAttach(Window window)
+    public override void OnAttach(SilkWindow window)
     {
         NativeHeaderless? bridge = null;
         if (OperatingSystem.IsWindows())
@@ -40,7 +40,7 @@ public class WindowHeaderlessBehaviour : WindowBehavior
         AddUi(window);
     }
 
-    private void AddUi(Window window)
+    private void AddUi(SilkWindow window)
     {
         if (NativeHeaderless == null) return;
         
