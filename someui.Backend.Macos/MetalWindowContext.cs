@@ -1,8 +1,10 @@
+using System;
 using CoreAnimation;
 using CoreGraphics;
 using Foundation;
 using Metal;
 using SkiaSharp;
+using AppKit;
 using someui.Drawing;
 
 namespace someui.Backend.Macos;
@@ -13,7 +15,7 @@ public class MetalWindowContext : IWindowContext
     private readonly MetalSharedContext _sharedContext;
     private int _width;
     private int _height;
-    private float _scale;
+    private float _scale = 1f;
 
     public MetalWindowContext(NSWindow nsWindow, MetalSharedContext metalSharedContext)
     {
@@ -26,7 +28,7 @@ public class MetalWindowContext : IWindowContext
             FramebufferOnly = false,
             ContentsGravity = CALayer.GravityTopLeft,
             BackgroundColor = NSColor.Black.CGColor,
-            ContentsScale = 1f
+            Opaque = true // Ensures no alpha blending overhead with window background
         };
 
         var contentView = nsWindow.ContentView
@@ -45,22 +47,28 @@ public class MetalWindowContext : IWindowContext
         _scale = scaleFactor;
         _width = (int)(width * scaleFactor);
         _height = (int)(height * scaleFactor);
-        _caMetalLayer.DrawableSize = new CGSize(width, height);
+        
+        // Critical for Retina displays:
+        _caMetalLayer.ContentsScale = scaleFactor;
+        _caMetalLayer.DrawableSize = new CGSize(_width, _height); // Must be in physical pixels!
     }
 
     public void Frame(Action<SKSurface> renderAction)
     {
-        if (_width <= 0 || _height <= 0) return;
+        if (_width <= 0 || _height <= 0)
+        {
+            Console.WriteLine($"[MTLWinCWarning] w/h <= 0");
+            return;
+        }
 
         using var pool = new NSAutoreleasePool();
     
-        Console.WriteLine($"DrawableSize={_caMetalLayer.DrawableSize}, Bounds={_caMetalLayer.Bounds}, Device={_caMetalLayer.Device != null}");
         var drawable = _caMetalLayer.NextDrawable();
         if (drawable is null) 
         {
-            Console.WriteLine($"[Warning] drawable1 is null");
+            Console.WriteLine($"[MTLWinCWarning] drawable1 is null");
             return;
-        };;
+        }
 
         var textureInfo = new GRMtlTextureInfo(drawable.Texture.Handle);
         using var renderTarget = new GRBackendRenderTarget(_width, _height, textureInfo);
@@ -71,15 +79,15 @@ public class MetalWindowContext : IWindowContext
             GRSurfaceOrigin.TopLeft,
             SKColorType.Bgra8888);
         
-        Console.WriteLine($"{surface.Canvas.GetDeviceClipBounds(out var rect)} {rect}");
-
         if (surface is null)
         {
-            Console.WriteLine($"[Warning] surface is null");
+            Console.WriteLine($"[MTLWinCError] Failed to create SkiaSharp surface");
             return;
-        };
+        }
 
         surface.Canvas.Save();
+        
+        // Scale the canvas so logical UI coords draw crisply at high DPI
         surface.Canvas.Scale(_scale);
 
         renderAction(surface);
@@ -92,9 +100,9 @@ public class MetalWindowContext : IWindowContext
         var commandBuffer = _sharedContext.CommandQueue.CommandBuffer();
         if (commandBuffer is null)
         {
-            Console.WriteLine($"[Warning] commandBuffer is null");
+            Console.WriteLine($"[MTLWinCWarning] commandBuffer is null");
             return;
-        };
+        }
         commandBuffer.PresentDrawable(drawable);
         commandBuffer.Commit();
     }

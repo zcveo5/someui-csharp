@@ -47,15 +47,13 @@ public unsafe class RasterSurfaceBridge : ISurfaceBridge
 
         _width = width;
         _height = height;
-
-        // 1. Сначала убиваем SKSurface, пока память под ним ещё жива
+        
         _surface?.Dispose();
         _surface = null;
 
         var rowBytes = width * 4;
         var requiredBytes = (nuint)(rowBytes * height);
 
-        // 2. Переаллоцируем только если новый кадр не влезает в текущий буфер
         if (requiredBytes > _bufferCapacity)
         {
             if (_buffer != null)

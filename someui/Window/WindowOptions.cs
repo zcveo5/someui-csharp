@@ -6,6 +6,7 @@ public struct WindowOptions
     public int Width = 600;
     public int Height = 400;
     public SceneWidget? RootWidget = null;
+    public bool ContextMenu = false;
 
     public WindowOptions()
     { }

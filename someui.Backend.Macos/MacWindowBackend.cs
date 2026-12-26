@@ -1,4 +1,5 @@
 using System.Numerics;
+using System.Runtime.InteropServices;
 using AppKit;
 using CoreGraphics;
 using Foundation;
@@ -55,9 +56,17 @@ public sealed class MacWindowBackend : WindowBackend
         set => NativeWindow.IsVisible = value;
     }
 
-    public override bool IsFocused => NativeWindow.IsKeyWindow;
+    public override bool IsFocused
+    {
+        get => NativeWindow.IsKeyWindow;
+        set
+        {
+            if (value)
+                NativeWindow.MakeKeyAndOrderFront(null);
+        }
+    }
     
-    public override bool IsHeaderless
+    private bool IsHeaderless
     {
         get;
         set
@@ -66,6 +75,56 @@ public sealed class MacWindowBackend : WindowBackend
             NativeWindow.StyleMask = field ? _oldNsWindowStyle | NSWindowStyle.FullSizeContentView : _oldNsWindowStyle;
             NativeWindow.TitlebarAppearsTransparent = field;
             NativeWindow.TitleVisibility = field ? NSWindowTitleVisibility.Hidden : NSWindowTitleVisibility.Visible;
+        }
+    }
+    
+    private bool IsBorderless
+    {
+        get => NativeWindow.StyleMask.HasFlag(NSWindowStyle.Borderless);
+        set
+        {
+            if (value)
+                NativeWindow.StyleMask |= NSWindowStyle.Borderless;
+            else
+                NativeWindow.StyleMask &= ~NSWindowStyle.Borderless;
+        }
+    }
+
+    public override Header Header { 
+        get;
+        set
+        {
+            field = value;
+            switch (field)
+            {
+                default:
+                case Header.System:
+                    IsBorderless = false;
+                    IsHeaderless = false;
+                    break;
+                case Header.Recreated:
+                    IsBorderless = false;
+                    IsHeaderless = true;
+                    break;
+                case Header.Disabled:
+                    IsBorderless = true;
+                    IsHeaderless = true;
+                    break;
+            }
+        }
+    }
+
+    public override bool NeedMaximizeButtonRect => false;
+    public override bool NeedSystemButtonsCreate => false;
+
+    public override Thickness SystemButtonsSize
+    {
+        get
+        {
+            var zoomButton = NativeWindow.StandardWindowButton(NSWindowButton.ZoomButton);
+
+            return new Thickness(right: (float)(zoomButton.Frame.Left + zoomButton.Frame.Width),
+                                bottom: (float)(zoomButton.Frame.Top + zoomButton.Frame.Height));
         }
     }
 
@@ -81,11 +140,26 @@ public sealed class MacWindowBackend : WindowBackend
         }
     }
 
+    public override Thickness SafeInsets => Thickness.Zero;
+
     public override IWindowContext WindowContext { get; }
 
     private NSWindowStyle _oldNsWindowStyle;
 
     private MacWindowingApp _app;
+    private MacDisplayLink _displayLink;
+
+    public override bool IsAnimationRunning
+    {
+        get => OnAnimationFrame != null;
+        set
+        {
+            if (value && OnAnimationFrame != null)
+                _displayLink.Start();
+            else
+                _displayLink.Stop();
+        }
+    }
 
     public MacWindowBackend(MacWindowingApp app, WindowOptions options, Action<MacWindowBackend> onClosed)
     {
@@ -101,6 +175,16 @@ public sealed class MacWindowBackend : WindowBackend
             Title = options.Title
         };
         
+        var contentView = new InputView(frame);
+        NativeWindow.ContentView = contentView;
+        NativeWindow.AcceptsMouseMovedEvents = true;
+        NativeWindow.MakeFirstResponder(contentView);
+
+        contentView.OnClick += (e) => OnClick?.Invoke(e);
+        contentView.OnKeyboard += (e) => OnKeyboard?.Invoke(e);
+        contentView.OnMouseMove += (vec) => OnMouseMove?.Invoke(vec);
+        contentView.OnScroll += (vec) => OnScroll?.Invoke(vec);
+        
         NativeWindow.DidResize += (e, args) => OnResize?.Invoke(Size);
         NativeWindow.DidMove += (e, args) => OnMove?.Invoke(Position);
         NativeWindow.WillClose += (e, args) => onClosed(this);
@@ -113,9 +197,12 @@ public sealed class MacWindowBackend : WindowBackend
             WindowContext.Resize(vec.X.Floor(), vec.Y.Floor(), ScaleFactor);
         };
         OnResize += (vec) => Redraw();
-        ;
+        
         IsVisible = true;
         NativeWindow.MakeKeyAndOrderFront(null);
+        _displayLink = new MacDisplayLink(NativeWindow, OnAnimationFrame);
+        
+        WindowContext.Resize(Size.X.Floor(), Size.Y.Floor(), ScaleFactor);
     }
 
     public override void Close()
@@ -123,10 +210,11 @@ public sealed class MacWindowBackend : WindowBackend
         NativeWindow.Close();
     }
     
-    private void Redraw() 
+    private void Redraw()
     {
+        _dirty = false;
         if (OnRedraw == null) return;
-        WindowContext.Frame(OnRedraw);
+        WindowContext.Frame(OnRedraw.Invoke);
     }
 
     private bool _dirty;

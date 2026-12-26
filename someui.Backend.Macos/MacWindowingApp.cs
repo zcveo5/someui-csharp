@@ -8,6 +8,7 @@ namespace someui.Backend.Macos;
 
 public sealed class MacWindowingApp : IWindowingApp
 {
+    public bool IsMobile => false;
     private readonly List<MacWindowBackend> _windows = new();
     private MacAppDelegate? _appDelegate;
     private NSTimer? _wakeupTimer;
@@ -59,7 +60,12 @@ public sealed class MacWindowingApp : IWindowingApp
         NSRunLoop.Main.BeginInvokeOnMainThread(action);
     }
 
-    public void CallAt(TimeSpan delay, Action onWake)
+    public void CallSoon(Action action)
+    {
+        Post(action);
+    }
+
+    public void CallAfter(Action onWake, TimeSpan delay)
     {
         // Always manage NSTimer on the main thread
         Post(() =>
@@ -125,5 +131,10 @@ public sealed class MacWindowingApp : IWindowingApp
         {
             return true;
         }
+    }
+
+    public void Log(string log)
+    {
+        Console.WriteLine($"app: {log}");
     }
 }

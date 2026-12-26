@@ -1,10 +1,9 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Numerics;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using Silk.NET.Input;
-using Silk.NET.Windowing;
 using SkiaSharp;
 using someui.Animators;
 using someui.Widget;
@@ -373,7 +372,7 @@ public class PropertyView : Container
         
         _header = new Container(this);
         _header.Place(PlacementConfig.Auto);
-        _header.ChildrenPlacementConfig.ChildDirection = Direction.Row;
+        _header.ChildDirection = Direction.Row;
         
         _container = new Container(this);
         _container.Place(PlacementConfig.FullParent);
@@ -436,7 +435,7 @@ public class TreeButton : Button
 
 public class Tree : SceneWidget
 {
-    private WindowCreateResult? _childWindow;
+    private Window? _childWindow;
     public Container TreeContainer { get; }
 
     private readonly BaseWidget _treeRoot;
@@ -494,7 +493,7 @@ public class Tree : SceneWidget
         
         contentRoot.Place(PlacementConfig.FullParent);
 
-        header.ChildrenPlacementConfig.ChildDirection = Direction.Row;
+        header.ChildDirection = Direction.Row;
         
         var lbl = new Label(header, "Tree view");
         lbl.Place(PlacementConfig.Auto);
@@ -505,7 +504,7 @@ public class Tree : SceneWidget
         WindowDebugBehavior.MakeSwitch(header, "To window", SetOnWindowOrNot);
         
         TreeContainer.Scrollable = true;
-        OnDispose += () => _childWindow?.Window.Dispose();
+        OnDispose += () => _childWindow?.Dispose();
 
         search.SceneOrder = btn.SceneOrder + 2;
     }
@@ -520,17 +519,17 @@ public class Tree : SceneWidget
         if (_childWindow == null) return;
         if (v)
         {
-            contentRoot.SetParent(_childWindow.Value.Widget);
-            _childWindow.Value.Window.SetPosition(
-                (int)(header.ActualGlobalX + RealWindow!.X),
-                (int)(header.ActualGlobalY + header.ActualHeight + RealWindow!.Y));
-            _childWindow.Value.Window.SetSize((int)contentRoot.ActualWidth, (int)(contentRoot.ActualHeight - header.ActualHeight));
-            _childWindow.Value.Window.Show();
+            contentRoot.SetParent(_childWindow.Body);
+            _childWindow.Position = new Vector2(
+                (int)(header.ActualGlobalX + RealWindow!.Position.X),
+                (int)(header.ActualGlobalY + header.ActualHeight + RealWindow!.Position.Y));
+            _childWindow.Size = new Vector2((int)contentRoot.ActualWidth, (int)(contentRoot.ActualHeight - header.ActualHeight));
+            _childWindow.IsVisible = true;
         }
         else
         {
             contentRoot.SetParent(this);
-            _childWindow.Value.Window.Hide();
+            _childWindow.IsVisible = false;
         }
         _curState = v;
     }
@@ -538,15 +537,15 @@ public class Tree : SceneWidget
     private void EnsureWindow()
     {
         if (_childWindow != null) return;
-        _childWindow = someui.SilkWindow.MakeWithRootWidget($"Treeview for {RealWindow}");
-        _childWindow.Value.Window.Propagate = false;
-        _childWindow.Value.Window.Hide();
-        _childWindow.Value.Window.GetWindow().Closing += () =>
-        {
-            SetOnWindowOrNot(false);
-            _childWindow.Value.Window.GetWindow().IsClosing = false;
-            _childWindow.Value.Window.Hide();
-        };
+        _childWindow = new Window(RealWindow!.App, new WindowOptions() {Title = $"Treeview for {RealWindow}"});
+        _childWindow.Backend.IsResizeable = false;
+        _childWindow.IsVisible = false;
+        //_childWindow.Value.Window.GetWindow().Closing += () =>
+        //{
+        //    SetOnWindowOrNot(false);
+        //    _childWindow.Value.Window.GetWindow().IsClosing = false;
+        //    _childWindow.Value.Window.Hide();
+        //};
     }
     
     private void Collect(BaseWidget root, Action<BaseWidget, int> create, int level = 1)
@@ -568,12 +567,12 @@ public class Tree : SceneWidget
         if (_lastCall > DateTime.Now.AddSeconds(-0.5)) return;
         _lastCall = DateTime.Now;
         _lazyScheduled = true;
-        someui.SilkWindow.CallAfter(() =>
+        RealWindow?.App.CallAfter(() =>
         {
             //Console.WriteLine("SceneRebuild");
             _lazyScheduled = false;
             Rebuild();
-        }, 0.5f);
+        }, TimeSpan.FromSeconds(0.5f));
     }
     
     public void Rebuild()
@@ -589,8 +588,8 @@ public class Tree : SceneWidget
             {
                 Behavior.Select(wdg);
             });
-            lbl.MouseEvents.OnHoverEnter += (_, _) => SelectHover?.Invoke(wdg); 
-            lbl.MouseEvents.OnHoverExit += (_, _) => SelectHover?.Invoke(null);
+            lbl.OnHoverEnter += (_, _) => SelectHover?.Invoke(wdg); 
+            lbl.OnHoverExit += (_, _) => SelectHover?.Invoke(null);
             lbl.Place(PlacementConfig.Auto);
             lbl.PlacementConfig.X = PlacementValue.Fixed(level * 20);
         }
@@ -609,7 +608,7 @@ public class Pager : Container
     public Pager(SceneWidget parent, SKColor? bg = null) : base(parent, bg)
     {
         Header = new Container(this);
-        Header.ChildrenPlacementConfig.ChildDirection = Direction.Row;
+        Header.ChildDirection = Direction.Row;
         Header.Place(PlacementConfig.Auto);
         Content = new Container(this);
         Content.Place(new PlacementConfig
@@ -648,7 +647,7 @@ public class WindowDebugBehavior : WindowBehavior
     private Tree _tree;
     private BaseWidget? _selected;
 
-    private SilkWindow? _window;
+    private Window? _window;
 
     private bool _expanded
     {
@@ -681,17 +680,17 @@ public class WindowDebugBehavior : WindowBehavior
         _debugContentRoot.Place(PlacementConfig.Relative(0.5f, 0f, 0.5f, 1f));
         _widnowContent = new SceneWidget(_realRoot) {Name = "Debug_WinContent"};;
         _widnowContent.Place(PlacementConfig.HalfParentWidth);
-        _realRoot.ChildrenPlacementConfig.Propagate = false;
+        _realRoot.Propagate = false;
         _realRoot.Real = _widnowContent;
     }
 
     public Pager GetPager() => _debugContentPager!;
     
-    public void DrawHighlight(SKCanvas canvas)
+    public void DrawHighlight(SKSurface surface)
     {
         if (_selected == null) return;
-        canvas.DrawRect(_selected.AbsoluteClipRect, WidgetStatic.HalfRedDebugPaint);
-        canvas.DrawRect(_selected.AbsoluteClipRect, WidgetStatic.RedStrokeDebugPaint);
+        surface.Canvas.DrawRect(_selected.AbsoluteClipRect, WidgetStatic.HalfRedDebugPaint);
+        surface.Canvas.DrawRect(_selected.AbsoluteClipRect, WidgetStatic.RedStrokeDebugPaint);
     }
 
     public event Action<BaseWidget>? OnSelect;
@@ -703,15 +702,17 @@ public class WindowDebugBehavior : WindowBehavior
         OnSelect?.Invoke(widget);
     }
     
-    public override void OnAttach(SilkWindow window)
+    public override void OnAttach(Window window)
     {
         _window = window;
         //window.Debug = true;
         _realRoot.RealWindow = window;
-        var oldRootWidget = window.RootWidget;
-        window.RootWidget = _realRoot;
+        _realRoot.CurrentSizeHint = () => window.Size;
+        var oldRootWidget = window.Body;
+        window.Body = _realRoot;
         _widnowContent.RealWindow = window;
         oldRootWidget.SetParent(_widnowContent);
+        oldRootWidget.CurrentSizeHint = () => new Vector2(oldRootWidget.RequiredWidth, oldRootWidget.RequiredHeight);
         oldRootWidget.Place(PlacementConfig.FullParent);
         _debugContentRoot.RealWindow = window;
         var debugCnt = new Container(_debugContentRoot);
@@ -720,6 +721,9 @@ public class WindowDebugBehavior : WindowBehavior
         debugCnt.Place(new PlacementConfig(0f, 0f, 1f, PlacementValue.Fill(0.7f)));
         _debugContentPager.Header.RealWindow = window;
         _debugContentPager.Content.RealWindow = window;
+        
+        window.InvalidateFlat();
+        window.InvalidateScene();
         
         var treePage = _debugContentPager.CreatePage("Tree");
         var settings = _debugContentPager.CreatePage("Windows Settings & info");
@@ -733,15 +737,15 @@ public class WindowDebugBehavior : WindowBehavior
         tmp.Width = PlacementValue.Relative(1f);
         windowInfo.Place(tmp);
 
-        SilkWindow.OnCreate += MakeWindowInfo;
+        //Window.OnCreate += MakeWindowInfo;
 
-        foreach (var wnd in SilkWindow.Windows)
-            MakeWindowInfo(wnd);
+        //foreach (var wnd in _window.App)
+        MakeWindowInfo(_window);
         
         MakeSwitch(settings, "Label Simple OW", (b) => Label.OverrideToSimple = b, description:"- Always fallback to SKFont from SKTypeface.Default with size 14\n- Draw Text without SKTextBlob");
         MakeSwitch(settings, "Label DeepDebug (blobs rel pos)", (b) => Label.DeepDebug = b);
 
-        window.Render += DrawHighlight;
+        window.Backend.OnRedraw += DrawHighlight;
         
         _propertyView = new PropertyView(_debugContentRoot, oldRootWidget, this) {Name = $"Debug_DebugPropView"};
         _propertyView.Place(new PlacementConfig(PlacementValue.Auto(), PlacementValue.Relative(0.7f), 1f, PlacementValue.Fill(0.3f)));
@@ -765,9 +769,9 @@ public class WindowDebugBehavior : WindowBehavior
 
         _expanded = true;
 
-        window.KeyboardPress += (kb, key) =>
+        window.OnKeyboard += key =>
         {
-            if (key == Key.F12)
+            if (key.SpecialName == "F12")
                 _expanded = !_expanded;
         };
 
@@ -873,9 +877,9 @@ public class WindowDebugBehavior : WindowBehavior
 
     private Container windowInfo;
 
-    private void MakeWindowInfo(SilkWindow wnd)
+    private void MakeWindowInfo(Window wnd)
     {
-        var fbSize = wnd.GetWindow().FramebufferSize;
+        var fbSize = wnd.Backend.Size * wnd.Backend.ScaleFactor;
 
         var container = new Container(windowInfo, counter:true) {Enabled = false};
         wnd.OnDispose += container.Dispose;
@@ -883,56 +887,22 @@ public class WindowDebugBehavior : WindowBehavior
         var extBtn = new Button(windowInfo, $"{wnd}", () => container.Enabled = !container.Enabled) { VertAlign = TextVAlign.Center, HoriAlign = TextHAlign.Center, SceneOrder = container.SceneOrder - 1};
         wnd.OnDispose += extBtn.Dispose;
         extBtn.Place(new PlacementConfig(PlacementValue.Auto(),PlacementValue.Auto(), PlacementValue.Relative(1f), PlacementValue.Auto()));
-        var lbl1 = new Label(container, $"Context: {wnd.SurfaceBridge.GetType()}" +
-                                        $"\nIsGpu SB: {wnd.SurfaceBridge.IsGPU()}" +
-                                        $"\nIsEachFrameCall SB: {wnd.SurfaceBridge.IsEachFrameCall()}" +
-                                        $"\nWindow size: {wnd.Width}x{wnd.Height}" +
+        var lbl1 = new Label(container, $"Context: {wnd.Backend.WindowContext.GetType()}" +
+                                        $"\nWindow size: {wnd.Size.X}x{wnd.Size.Y}" +
                                         $"\nFB size: {fbSize.X}x{fbSize.Y}" +
-                                        $"\nScaling: {wnd.ScalingX}x{wnd.ScalingY}" + 
-                                        $"\nSkia clip bounds: {wnd.Surface?.Canvas.DeviceClipBounds}"
+                                        $"\nScaling: {wnd.Backend.ScaleFactor}"
                                        ) {Name = $"Debug_DebugEnableLabel--{wnd}"};
         lbl1.Place(PlacementConfig.Auto);
-        MakeSwitch(container, "Window Debug", (v) => wnd.Debug = v);
-        
-        if (wnd.SurfaceBridge.IsGPU()) 
-        { 
-            MakeButton(container, "PurgeUnlockedResources", () =>
-            {
-                wnd.SurfaceBridge.GetContext()?.PurgeUnlockedResources(false);
-            });
-            MakeButton(container, "PurgeResources", () =>
-            {
-                wnd.SurfaceBridge.GetContext()?.PurgeResources();
-            });
-            MakeButton(container, "SkiaSharp.SKGraphics.PurgeAllCaches", SKGraphics.PurgeAllCaches);
-        }
+        //MakeSwitch(container, "Window Debug", (v) => wnd.Debug = v);
 
         if (wnd != _window)
         {
             MakeButton1(container, "Add DebugBehaviour", (btn) =>
                     {
                         btn.Dispose();
-                        wnd.AddBehavior(new WindowDebugBehavior());
+                        //wnd.AddBehavior(new WindowDebugBehavior());
                     });
         }
-
-        var state = 0;
-        MakeButton1(container, $"{wnd.GetWindow().WindowBorder}", (btn) =>
-        {
-            state++;
-            if (state > 2)
-                state = 0;
-
-            wnd.GetWindow().WindowBorder = state switch
-            {
-                0 => WindowBorder.Resizable,
-                1 => WindowBorder.Fixed,
-                2 => WindowBorder.Hidden,
-                _ => wnd.GetWindow().WindowBorder
-            };
-            btn.Text = $"{wnd.GetWindow().WindowBorder}";
-        });
-        
         
         var cb = (float dt) => { };
         MakeSwitch(container, "Empty animation cb", (v) =>
@@ -956,9 +926,9 @@ public class WindowDebugBehavior : WindowBehavior
         return cnt;
     }
     
-    public static Container Ask(SilkWindow window)
+    public static Container Ask(Window window)
     {
-        var overlay = new BlurContainer(window.RootWidget, SKColors.DimGray.WithAlpha(127), 12f);
+        var overlay = new BlurContainer(window.Body, SKColors.DimGray.WithAlpha(127), 12f);
         overlay.Place(PlacementConfig.FullParent);
         return overlay;
     }
@@ -967,14 +937,14 @@ public class WindowDebugBehavior : WindowBehavior
         string description = "")
     {
         var container = new SceneWidget(parent);
-        container.ChildrenPlacementConfig.ChildDirection = Direction.Row;
+        container.ChildDirection = Direction.Row;
         container.Place(PlacementConfig.Auto);
         var lbl = new Label(container, title);
         if (description != "")
             lbl.Menu.Add(() => [new ContextMenuItem(description)]);
         lbl.Place(PlacementConfig.Auto);
         var @switch = new Switch(container, setter, startState:initValue);
-        var lineSize = lbl.LineSize();
+        var lineSize = lbl.LineHeight();
         @switch.SetSize(lineSize * 2, lineSize);
         var cfg = PlacementConfig.Auto;
         cfg.VertAnchor = VertAnchor.Center;
@@ -990,7 +960,7 @@ public class WindowDebugBehavior : WindowBehavior
     public static Entry MakeEntry(SceneWidget parent, string name, string initV, Action<string> onEnter)
     {
         var container = new SceneWidget(parent);
-        container.ChildrenPlacementConfig.ChildDirection = Direction.Row;
+        container.ChildDirection = Direction.Row;
         container.Place(PlacementConfig.Auto);
         var lbl = new Label(container, name);
         lbl.Place(PlacementConfig.Auto);

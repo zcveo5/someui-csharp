@@ -4,8 +4,12 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Project Path="someui.Backend.GLFW/someui.Backend.GLFW.csproj" />
+  <Project Path="someui.Backend.iOS/someui.Backend.iOS.csproj" />
   <Project Path="someui.Backend.Macos/someui.Backend.Macos.csproj" />
-  <!--<Project Path="someui.Generator/someui.Generator.csproj" />-->
-  <Project Path="someui.Sandbox/someui.Sandbox.csproj" />
+  <Project Path="someui.Lib/someui.Lib.csproj" />
+  <Project Path="someui.MobileTest/someui.MobileTest.csproj" />
+  <!--<Project Path="someui.Generator/someui.Generator.csproj" />
+  <Project Path="someui.Sandbox/someui.Sandbox.csproj" />-->
   <Project Path="someui/someui.csproj" />
 </Solution>

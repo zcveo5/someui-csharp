@@ -1,43 +1,25 @@
 ﻿using System;
 using System.Numerics;
 using SkiaSharp;
+using someui.Widget;
 
 namespace someui.Animators;
 
-public sealed class ColorAnimator
+public sealed class ColorAnimator(
+    BaseWidget wdg,
+    Action<SKColor> valueCallback,
+    float smoothTime = 0.14f,
+    float maxSpeed = float.PositiveInfinity,
+    float epsilon = 0.5f)
+    : BaseAnimator<Vector4>(
+        wdg,
+        vec => valueCallback(ToSkColor(vec)),
+        smoothTime,
+        maxSpeed,
+        epsilon)
 {
-    private readonly SilkWindow _window;
-    private readonly Action<SKColor> _valueCallback;
-    private readonly float _smoothTime;
-    private readonly float _maxSpeed;
-    private readonly float _epsilon;
-    private readonly float _epsilonSq;
-
-    // Храним RGBA как float (0..255), чтобы избежать ступенчатости при SmoothDamp
-    private Vector4 _current;
-    private Vector4 _target;
-    private Vector4 _velocity;
-    private bool _isRunning;
-    private bool _isSubscribed;
-
-    public bool IsRunning => _isRunning;
-    public SKColor Current => ToSkColor(_current);
-    public SKColor Target => ToSkColor(_target);
-
-    public ColorAnimator(
-        SilkWindow wnd,
-        Action<SKColor> valueCallback,
-        float smoothTime = 0.14f,
-        float maxSpeed = float.PositiveInfinity,
-        float epsilon = 0.5f)
-    {
-        _window = wnd ?? throw new ArgumentNullException(nameof(wnd));
-        _valueCallback = valueCallback ?? throw new ArgumentNullException(nameof(valueCallback));
-        _smoothTime = smoothTime;
-        _maxSpeed = maxSpeed;
-        _epsilon = MathF.Max(0.0001f, epsilon);
-        _epsilonSq = _epsilon * _epsilon;
-    }
+    public new SKColor Current => ToSkColor(base.Current);
+    public new SKColor Target => ToSkColor(base.Target);
 
     public void Start(
         SKColor current,
@@ -45,152 +27,64 @@ public sealed class ColorAnimator
         Vector4 initialVelocity = default,
         bool immediateFirstTick = false)
     {
-        _current = ToVector4(current);
-        _target = ToVector4(target);
-        _velocity = initialVelocity;
-
-        EnsureSubscribed();
-
-        if (IsAtTarget())
-        {
-            FinishAtTarget();
-            _valueCallback(Current);
-            _window.Invalidate();
-            return;
-        }
-
-        _isRunning = true;
-        _window.Invalidate();
-
-        if (immediateFirstTick)
-        {
-            _valueCallback(Current);
-        }
+        base.Start(ToVector4(current), ToVector4(target), initialVelocity, immediateFirstTick);
     }
 
     public void SetTarget(SKColor target)
     {
-        _target = ToVector4(target);
-        EnsureSubscribed();
-
-        if (IsAtTarget())
-        {
-            FinishAtTarget();
-            _valueCallback(Current);
-            _window.Invalidate();
-            return;
-        }
-
-        _isRunning = true;
-        _window.Invalidate();
+        base.SetTarget(ToVector4(target));
     }
 
-    public void SyncState(SKColor current, SKColor? target = null, bool zeroVelocityIfTargetMatches = false)
+    public void SyncState(
+        SKColor current,
+        SKColor? target = null,
+        bool zeroVelocityIfTargetMatches = false)
     {
-        _current = ToVector4(current);
-        if (target.HasValue)
-            _target = ToVector4(target.Value);
-
-        if (zeroVelocityIfTargetMatches && (_target - _current).LengthSquared() <= _epsilonSq)
-        {
-            _velocity = Vector4.Zero;
-        }
-
-        if (_isRunning && IsAtTarget())
-        {
-            FinishAtTarget();
-        }
+        base.SyncState(
+            ToVector4(current),
+            target.HasValue ? ToVector4(target.Value) : null,
+            zeroVelocityIfTargetMatches);
     }
 
-    public void Stop(bool snapToTarget = false)
+    private Vector4 CurrentVector => base.Current;
+    private Vector4 TargetVector => base.Target;
+
+    protected override bool IsAtTarget()
     {
-        _isRunning = false;
-        _velocity = Vector4.Zero;
-        Unsubscribe();
-
-        if (snapToTarget)
-        {
-            _current = _target;
-            _valueCallback(Current);
-            _window.Invalidate();
-        }
+        float epsSq = Epsilon * Epsilon;
+        return (TargetVector - CurrentVector).LengthSquared() <= epsSq;
     }
 
-    private void FinishAtTarget()
+    protected override bool IsFinished()
     {
-        _current = _target;
-        _velocity = Vector4.Zero;
-        _isRunning = false;
-        Unsubscribe();
+        float epsSq = Epsilon * Epsilon;
+        return (TargetVector - CurrentVector).LengthSquared() <= epsSq &&
+               Velocity.LengthSquared() <= epsSq;
     }
 
-    private void OnAnimationFrame(float dt)
+    protected override Vector4 ProcessFrame(float dt)
     {
-        if (!_isRunning)
-            return;
+        float vr = Velocity.X;
+        float vg = Velocity.Y;
+        float vb = Velocity.Z;
+        float va = Velocity.W;
 
-        float clampedDt = MathF.Min(dt, 0.05f);
-        if (clampedDt <= 0f)
-            return;
+        float r = Util.SmoothDamp(base.Current.X, base.Target.X, ref vr, SmoothTime, dt, MaxSpeed);
+        float g = Util.SmoothDamp(base.Current.Y, base.Target.Y, ref vg, SmoothTime, dt, MaxSpeed);
+        float b = Util.SmoothDamp(base.Current.Z, base.Target.Z, ref vb, SmoothTime, dt, MaxSpeed);
+        float a = Util.SmoothDamp(base.Current.W, base.Target.W, ref va, SmoothTime, dt, MaxSpeed);
 
-        float vr = _velocity.X;
-        float vg = _velocity.Y;
-        float vb = _velocity.Z;
-        float va = _velocity.W;
-
-        float r = Util.SmoothDamp(_current.X, _target.X, ref vr, _smoothTime, clampedDt, _maxSpeed);
-        float g = Util.SmoothDamp(_current.Y, _target.Y, ref vg, _smoothTime, clampedDt, _maxSpeed);
-        float b = Util.SmoothDamp(_current.Z, _target.Z, ref vb, _smoothTime, clampedDt, _maxSpeed);
-        float a = Util.SmoothDamp(_current.W, _target.W, ref va, _smoothTime, clampedDt, _maxSpeed);
-
-        _current = new Vector4(r, g, b, a);
-        _velocity = new Vector4(vr, vg, vb, va);
-
-        if (IsAtTarget())
-        {
-            FinishAtTarget();
-        }
-
-        _valueCallback(Current);
-        _window.Invalidate();
+        Velocity = new Vector4(vr, vg, vb, va);
+        return new Vector4(r, g, b, a);
     }
 
-    private bool IsAtTarget()
-    {
-        return (_target - _current).LengthSquared() <= _epsilonSq &&
-               _velocity.LengthSquared() <= _epsilonSq;
-    }
+    private static Vector4 ToVector4(SKColor color) =>
+        new(color.Red, color.Green, color.Blue, color.Alpha);
 
-    private void EnsureSubscribed()
-    {
-        if (_isSubscribed)
-            return;
-
-        _window.AnimationFrame += OnAnimationFrame;
-        _isSubscribed = true;
-    }
-
-    private void Unsubscribe()
-    {
-        if (!_isSubscribed)
-            return;
-
-        _window.AnimationFrame -= OnAnimationFrame;
-        _isSubscribed = false;
-    }
-
-    private static Vector4 ToVector4(SKColor color)
-    {
-        return new Vector4(color.Red, color.Green, color.Blue, color.Alpha);
-    }
-
-    private static SKColor ToSkColor(Vector4 vec)
-    {
-        return new SKColor(
-            (byte)Math.Clamp(MathF.Round(vec.X), 0f, 255f),
-            (byte)Math.Clamp(MathF.Round(vec.Y), 0f, 255f),
-            (byte)Math.Clamp(MathF.Round(vec.Z), 0f, 255f),
-            (byte)Math.Clamp(MathF.Round(vec.W), 0f, 255f)
-        );
-    }
+    private static SKColor ToSkColor(Vector4 vec) => new(
+        (byte)Math.Clamp(MathF.Round(vec.X), 0f, 255f),
+        (byte)Math.Clamp(MathF.Round(vec.Y), 0f, 255f),
+        (byte)Math.Clamp(MathF.Round(vec.Z), 0f, 255f),
+        (byte)Math.Clamp(MathF.Round(vec.W), 0f, 255f)
+    );
 }

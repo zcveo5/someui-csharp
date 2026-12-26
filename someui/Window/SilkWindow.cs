@@ -1,3 +1,4 @@
+#if false
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
 using SkiaSharp;
@@ -670,3 +671,4 @@ public class SilkWindow : IDisposable
         WakeLoop();
     }
 }
+#endif

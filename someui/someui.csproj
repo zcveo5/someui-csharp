@@ -9,28 +9,11 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <IsAotCompatible>false</IsAotCompatible>
         <PublishAot>false</PublishAot>
-        <RuntimeIdentifiers>osx-arm64</RuntimeIdentifiers>
-    </PropertyGroup>
-
-    <PropertyGroup>
-        <DefineConstants>TRACE;MACOS</DefineConstants>
-    </PropertyGroup>
-
-    <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-macos'">
-        <SupportedOSPlatformVersion>14.0</SupportedOSPlatformVersion>
-        <ApplicationId>com.zcveo.someui</ApplicationId>
     </PropertyGroup>
     
     <ItemGroup>
-      <PackageReference Include="MinHook.NET" Version="1.1.2" />
-      <PackageReference Include="Silk.NET.Core" Version="2.23.0" />
-      <PackageReference Include="Silk.NET.Input" Version="2.23.0" />
-      <PackageReference Include="Silk.NET.Windowing" Version="2.23.0" />
-        <PackageReference Include="Silk.NET.OpenGL" Version="2.23.0" />
-        <PackageReference Include="Silk.NET.Maths" Version="2.23.0" />
-      <PackageReference Include="SkiaSharp" Version="4.156.0-preview.1.26512.10" />
-      <PackageReference Include="Topten.RichTextKit" Version="0.6.170" />
-      <PackageReference Include="Vortice.Direct3D12" Version="3.9.0" />
+      <PackageReference Include="SkiaSharp" Version="4.159.0" />
+      <PackageReference Include="Svg.Skia" Version="6.0.0" />
     </ItemGroup>
 
     <!--<ItemGroup>
@@ -40,9 +23,13 @@
                           PrivateAssets="all"
                           SetTargetFramework="TargetFramework=netstandard2.0" />
     </ItemGroup>-->
+    
 
     <ItemGroup>
-        <ProjectReference Include="../someui.Backend.Macos/someui.Backend.Macos.csproj"/>
+        <Compile Remove="DrawSurface\**\*" />
+        <None Include="DrawSurface\**\*" />
+        <Compile Remove="CrossPlatformHeaderless\**\*" />
+        <None Include="CrossPlatformHeaderless\**\*" />
     </ItemGroup>
 
     <ItemGroup>

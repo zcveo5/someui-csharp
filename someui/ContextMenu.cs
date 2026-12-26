@@ -1,5 +1,4 @@
-﻿using Silk.NET.Input;
-using Silk.NET.Windowing;
+﻿using System.Numerics;
 using SkiaSharp;
 using someui.Widget;
 using someui.Widget.Widgets;
@@ -28,8 +27,8 @@ public class Seperator(SceneWidget parent, SKColor color) : SceneWidget(parent)
 
 public class ContextMenu : IDisposable
 {
-    private readonly SilkWindow _ownerWindow;
-    private readonly SilkWindow _popupWindow;
+    private readonly Window _ownerWindow;
+    private readonly Window _popupWindow;
     private readonly SceneWidget _root;
     public float ItemHeight { get; set; } = 28f;
     public float MinWidth { get; set; } = 160f;
@@ -45,33 +44,21 @@ public class ContextMenu : IDisposable
 
     private readonly SKPaint _borderPaint;
 
-    public ContextMenu(SilkWindow ownerWindow)
+    public ContextMenu(Window ownerWindow)
     {
         _ownerWindow = ownerWindow;
 
-        var res = SilkWindow.MakeWithRootWidget(
-            title: "ContextMenu",
-            width: 100,
-            height: 100,
-            optionsExtend: opts =>
-            {
-                opts.WindowBorder = WindowBorder.Hidden;
-                opts.TopMost = true;
-                opts.IsVisible = false;
-                return opts;
-            },
-            headerless: false,
-            windowMenu: false
-        );
+        var res = new Window(ownerWindow.App, new WindowOptions() {ContextMenu = false});
 
-        res.Widget.ChildrenPlacementConfig.Margins = new Margins() { Left = 5, Top = 5, Right = 5, };
+        res.Body.ContentInset = new Thickness() { Left = 5, Top = 5, Right = 5, };
+        
+        res.Backend.Header = Header.Disabled;
+        res.Backend.IsResizeable = false;
 
-        res.Window.Propagate = true;
-
-        _popupWindow = res.Window;
-        _root = res.Widget;
+        _popupWindow = res;
+        _root = res.Body;
         //_root.ChildrenPlacementConfig.Margins = new Margins() {Left = 2, Top = 2, Right = 2, Bottom = 2};
-        _popupWindow.BgColor = MenuBgColor;
+        //_popupWindow = MenuBgColor;
 
         _borderPaint = new SKPaint
         {
@@ -81,31 +68,31 @@ public class ContextMenu : IDisposable
             IsAntialias = true
         };
         
-        _popupWindow.Render += canvas =>
+        _popupWindow.Backend.OnRedraw += surface =>
         {
             _borderPaint.Color = BorderColor;
-            canvas.DrawRect(
+            surface.Canvas.DrawRect(
                 0.5f, 0.5f,
-                _popupWindow.Width - 1f,
-                _popupWindow.Height - 1f,
+                _popupWindow.Size.X - 1f,
+                _popupWindow.Size.Y - 1f,
                 _borderPaint
             );
         };
 
-        _popupWindow.GetWindow().FocusChanged += focused =>
+        _popupWindow.OnFocusChanged += focused =>
         {
             if (!focused && _popupWindow.IsVisible)
                 Hide();
         };
         
-        _popupWindow.KeyboardPress += (_, key) =>
+        _popupWindow.OnKeyboard += (e) =>
         {
-            if (key == Key.Escape && _popupWindow.IsVisible)
+            if (e.SpecialName == "Escape" && _popupWindow.IsVisible)
                 Hide();
         };
     }
 
-    private void OnOwnerMouseDown(SilkWindow wnd, MouseButton btn)
+    private void OnOwnerMouseDown(Window wnd, MouseButton btn)
     {
         if (_popupWindow.IsVisible)
             Hide();
@@ -169,31 +156,21 @@ public class ContextMenu : IDisposable
         int winW = (int)MathF.Ceiling(_root.ActualWidth);
         int winH = (int)MathF.Ceiling(_root.ActualHeight);
         
-        int screenX = (int)(_ownerWindow.X + localX);
-        int screenY = (int)(_ownerWindow.Y + localY);
-        
-        var monitor = _ownerWindow.GetWindow().Monitor;
-        if (monitor != null)
-        {
-            var bounds = monitor.Bounds;
-            if (screenX + winW > bounds.Origin.X + bounds.Size.X)
-                screenX = Math.Max(bounds.Origin.X, screenX - winW);
-            if (screenY + winH > bounds.Origin.Y + bounds.Size.Y)
-                screenY = Math.Max(bounds.Origin.Y, screenY - winH);
-        }
+        int screenX = (int)(_ownerWindow.Position.X + localX);
+        int screenY = (int)(_ownerWindow.Position.X + localY);
 
         //_popupWindow.SetSize(winW, winH);
         _root.SetSize(winW, winH);
-        _popupWindow.SetPosition(screenX, screenY);
+        _popupWindow.Position = new Vector2(screenX, screenY);
         
-        _popupWindow.Show();
-        _popupWindow.GetWindow().Focus();
+        _popupWindow.IsVisible = true;
+        _popupWindow.IsFocused = true;
     }
 
     public void Hide()
     {
         if (!_popupWindow.IsVisible) return;
-        _popupWindow.Hide();
+        _popupWindow.IsVisible = false;
     }
 
     public void Dispose()

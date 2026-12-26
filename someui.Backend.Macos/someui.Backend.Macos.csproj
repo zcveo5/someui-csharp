@@ -2,7 +2,7 @@
 
     <PropertyGroup>
         <TargetFramework>net11.0-macos</TargetFramework>
-        <OutputType>Exe</OutputType>
+        <OutputType>Library</OutputType>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
@@ -13,13 +13,16 @@
     </ItemGroup>
 
     <PropertyGroup Condition="'$(Configuration)' == 'Debug'">
+        <EnableCodeSigning>false</EnableCodeSigning>
+        <CreatePackage>false</CreatePackage>
         <MtouchLink>None</MtouchLink>
+        <LinkMode>None</LinkMode>
         <MtouchExtraArgs>--registrar:dynamic</MtouchExtraArgs>
         <RuntimeIdentifier>osx-arm64</RuntimeIdentifier>
-        <LinkMode>None</LinkMode>
     </PropertyGroup>
 
     <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-macos'">
+        <DefineConstants>SYS_MAC</DefineConstants>
         <ApplicationId>com.zcveo.someui-backend-test</ApplicationId>
         <SupportedOSPlatformVersion>26.0</SupportedOSPlatformVersion>
     </PropertyGroup>

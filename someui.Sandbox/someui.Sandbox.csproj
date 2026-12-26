@@ -17,6 +17,15 @@
         <ProjectReference Include="..\someui\someui.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+
+        <Compile Remove="Program2.cs" />
+        <None Include="Program2.cs" />
+
+        <Compile Remove="Program1.cs" />
+        <None Include="Program1.cs" />
+    </ItemGroup>
+
     <PropertyGroup Condition="'$(TargetFramework)' == 'net11.0-macos'">
         <ApplicationId>com.zcveo.someui-sbox</ApplicationId>
         <SupportedOSPlatformVersion>14.0</SupportedOSPlatformVersion>
