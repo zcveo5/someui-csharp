@@ -1,10 +1,8 @@
-using System.Drawing;
 using System.Numerics;
 using Silk.NET.Input;
 using Silk.NET.Maths;
 using Silk.NET.Windowing;
 using someui.Drawing;
-using someui.Widget;
 
 namespace someui.Backend.GLFW;
 
@@ -95,11 +93,7 @@ public sealed class GlfwWindowBackend : WindowBackend
     public override Thickness SystemButtonsSize => Thickness.Zero;
     public override Thickness SafeInsets => Thickness.Zero;
 
-    public override bool IsAnimationRunning
-    {
-        get => !(_app.RootBackend?.SilkWindow.IsEventDriven ?? true);
-        set => _app.RootBackend?.SilkWindow.IsEventDriven = !value;
-    }
+    public override bool IsAnimationRunning { get; set; }
     
     public readonly IWindow SilkWindow;
     private readonly GlfwWindowingApp _app;
@@ -210,21 +204,29 @@ public sealed class GlfwWindowBackend : WindowBackend
 
     private DateTime _lastFrame = DateTime.UtcNow;
 
-    public void Poll()
+    public bool IsDirty => _dirty;
+
+    public void PollEventsOnly(bool allowWait)
     {
-        var now = DateTime.UtcNow;
+        SilkWindow.IsEventDriven = allowWait && !_dirty && !IsAnimationRunning;
         SilkWindow.DoEvents();
+    }
+
+    public void RenderIfNeeded()
+    {
         if (OnRedraw == null) return;
         if (!_dirty && !IsAnimationRunning) return;
-        
+
+        var now = DateTime.UtcNow;
+        var dts = (now - _lastFrame).TotalSeconds;
+
+        // Если кадр запрошен только анимацией (не _dirty), троттлим до ~120 FPS
+        if (!_dirty && dts < 1.0 / 120.0) return;
+
         _dirty = false;
 
-        var dts = (now - _lastFrame).TotalSeconds;
-        
-        if (dts < 1.0 / 120.0 && !_dirty) return;
-        
         OnAnimationFrame?.Invoke((float)dts);
-        
+
         WindowContext.Frame(surface =>
         {
             surface.Canvas.Save();
@@ -232,7 +234,7 @@ public sealed class GlfwWindowBackend : WindowBackend
             OnRedraw.Invoke(surface);
             surface.Canvas.RestoreToCount(0);
         });
-        
+
         _lastFrame = DateTime.UtcNow;
     }
 }

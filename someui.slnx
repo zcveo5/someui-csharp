@@ -4,6 +4,8 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
+  <Project Path="CentralPPK-Map-Viewer/CentralPPK-Map-Viewer.csproj" />
+  <Project Path="PhysicFun/PhysicFun.csproj" />
   <Project Path="someui.Backend.GLFW/someui.Backend.GLFW.csproj" />
   <Project Path="someui.Backend.iOS/someui.Backend.iOS.csproj" />
   <Project Path="someui.Backend.Macos/someui.Backend.Macos.csproj" />
@@ -12,4 +14,5 @@
   <!--<Project Path="someui.Generator/someui.Generator.csproj" />
   <Project Path="someui.Sandbox/someui.Sandbox.csproj" />-->
   <Project Path="someui/someui.csproj" />
+  <Project Path="TkBridge/TkBridge.csproj" />
 </Solution>

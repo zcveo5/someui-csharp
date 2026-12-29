@@ -6,6 +6,7 @@ namespace someui.Backend.GLFW;
 public class GlfwWindowingApp : IWindowingApp
 {
     public bool IsMobile => false;
+
     private readonly List<GlfwWindowBackend> _windowBackends = [];
     public GlfwWindowBackend? RootBackend { get; private set; }
     private readonly RasterSharedContext _sharedContext = new();
@@ -101,6 +102,7 @@ public class GlfwWindowingApp : IWindowingApp
             if (RootBackend != null)
                 RootBackend.SilkWindow.IsEventDriven = true;
 
+            // В Run():
             while (_running)
             {
                 while (_queue.TryDequeue(out var action))
@@ -115,22 +117,24 @@ public class GlfwWindowingApp : IWindowingApp
                     continue;
                 }
 
-                // Poll non-root windows first, then root (which sleeps in DoEvents when IsEventDriven = true)
+                // 1. Сначала только собираем события ОС
+                bool hasWork = !_queue.IsEmpty || _windowBackends.Any(w => w.IsDirty || w.IsAnimationRunning);
+                for (var i = _windowBackends.Count - 1; i >= 0; i--)
+                    _windowBackends[i].PollEventsOnly(_windowBackends[i] == RootBackend && !hasWork);
+
+                // 2. Разгребаем всё, что накидали обработчики событий (MouseUp -> Enabled = true -> PostInvalidated)
+                while (_queue.TryDequeue(out var action))
+                    action();
+                
                 for (var i = _windowBackends.Count - 1; i >= 0; i--)
                 {
-                    var backend = _windowBackends[i];
-                    if (backend == RootBackend) continue;
-                    backend.Poll();
+                    if (_windowBackends[i].SilkWindow.IsClosing)
+                        _windowBackends[i].Dispose();
                 }
 
-                if (RootBackend != null)
-                {
-                    RootBackend.Poll();
-                    if (RootBackend.SilkWindow.IsClosing)
-                    {
-                        UnregisterWindow(RootBackend);
-                    }
-                }
+                // 3. Рисуем уже с актуальным _renderCommands
+                for (var i = _windowBackends.Count - 1; i >= 0; i--)
+                    _windowBackends[i].RenderIfNeeded();
 
                 _frame++;
             }

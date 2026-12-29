@@ -18,13 +18,42 @@ public sealed class View : UIView
     public Action<Vector2>? OnPointerMove;
     public Action<Vector2, bool>? OnPointerClick; // (pos, isDown)
 
+    public Action<Vector2, float>? OnZoom; // (center, scaleDelta)
+
+    private float _lastPinchScale = 1f;
+
     [Export("layerClass")]
     public static Class GetLayerClass() => new(typeof(CAMetalLayer));
-
+    
     public View(CGRect frame) : base(frame)
     {
-        MultipleTouchEnabled = false;
+        MultipleTouchEnabled = true;
         UserInteractionEnabled = true;
+
+        var pinch = new UIPinchGestureRecognizer(HandlePinch);
+        AddGestureRecognizer(pinch);
+    }
+
+    private void HandlePinch(UIPinchGestureRecognizer gr)
+    {
+        if (gr.State == UIGestureRecognizerState.Began)
+        {
+            _lastPinchScale = 1f;
+            // Отменяем текущий тач/драг, раз пошёл зум двумя пальцами
+            _activeTouch = null;
+            OnPointerClick?.Invoke(new Vector2(-9999, -9999), false);
+            return;
+        }
+
+        if (gr.State == UIGestureRecognizerState.Changed)
+        {
+            var currentScale = (float)gr.Scale;
+            var scaleDelta = currentScale / _lastPinchScale;
+            _lastPinchScale = currentScale;
+
+            var loc = gr.LocationInView(this);
+            OnZoom?.Invoke(new Vector2((float)loc.X, (float)loc.Y), scaleDelta);
+        }
     }
 
     public event Action? SafeInsetsChange; 

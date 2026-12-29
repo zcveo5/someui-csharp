@@ -154,7 +154,7 @@ public sealed class MacWindowBackend : WindowBackend
         get => OnAnimationFrame != null;
         set
         {
-            if (value && OnAnimationFrame != null)
+            if (value)
                 _displayLink.Start();
             else
                 _displayLink.Stop();
@@ -200,7 +200,7 @@ public sealed class MacWindowBackend : WindowBackend
         
         IsVisible = true;
         NativeWindow.MakeKeyAndOrderFront(null);
-        _displayLink = new MacDisplayLink(NativeWindow, OnAnimationFrame);
+        _displayLink = new MacDisplayLink(NativeWindow, dt => OnAnimationFrame?.Invoke(dt));
         
         WindowContext.Resize(Size.X.Floor(), Size.Y.Floor(), ScaleFactor);
     }

@@ -79,9 +79,23 @@ public sealed class iOSWindowBackend : WindowBackend
 
         View.OnPointerMove = pos => OnMouseMove?.Invoke(pos);
         View.OnPointerClick = (pos, isDown) => OnClick?.Invoke(new ClickEvent(pos, MouseButton.Left, isDown));
+        View.OnZoom += (pos, scale) => OnZoom?.Invoke(pos, scale);
 
         _displayLink = CADisplayLink.Create(OnDisplayLinkTick);
         _displayLink.AddToRunLoop(NSRunLoop.Main, NSRunLoopMode.Common);
+        if (OperatingSystem.IsIOSVersionAtLeast(15))
+        {
+            _displayLink.PreferredFrameRateRange = new CAFrameRateRange
+            {
+                Minimum = 60,
+                Maximum = 120,
+                Preferred = 120
+            };
+        }
+        else
+        {
+            _displayLink.PreferredFramesPerSecond = 120;
+        }
     }
 
     private void OnDisplayLinkTick()

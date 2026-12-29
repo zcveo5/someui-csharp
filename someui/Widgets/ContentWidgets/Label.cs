@@ -1,330 +1,214 @@
-﻿using System;
-using System.Collections.Generic;
-using System.Diagnostics.CodeAnalysis;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using SkiaSharp;
+using someui.Widget.Widgets;
 
-namespace someui.Widget.Widgets;
+namespace someui.Widgets.ContentWidgets;
 
-
-public struct Paddings(float left, float top, float right, float bottom)
+[Flags]
+public enum TextAlign : byte
 {
-    public float Left = left;
-    public float Top = top;
-    public float Right = right;
-    public float Bottom = bottom;
+    None   = 0,
+
+    // Горизонталь (биты 0..2)
+    Left   = 1 << 0,
+    Center = 1 << 1,
+    Right  = 1 << 2,
+
+    // Вертикаль (биты 3..5)
+    Top    = 1 << 3,
+    Middle = 1 << 4,
+    Bottom = 1 << 5,
+
+    // Удобные шорткаты для частых кейсов
+    TopLeft      = Top | Left,
+    TopCenter    = Top | Center,
+    TopRight     = Top | Right,
+    MiddleLeft   = Middle | Left,
+    MiddleCenter = Middle | Center,
+    MiddleRight  = Middle | Right,
+    BottomLeft   = Bottom | Left,
+    BottomCenter = Bottom | Center,
+    BottomRight  = Bottom | Right,
 }
 
-public struct BakedTextblob(SKTextBlob blob, SKRect bounds)
+[Flags]
+public enum Style
 {
-    public SKTextBlob Blob = blob;
-    public SKRect Bounds = bounds;
+    None = 0,
+    Underline = 1,
+    Strikethrough = 2
 }
 
-
-public enum TextVAlign : int
+public readonly struct SimpleTextPart(string Text, TextAlign Align = TextAlign.TopLeft, SKColor? Color = null, Style Style = Style.None)
 {
-    Left = 0,
-    Center = 1,
-    Right = 2
+    public readonly string Text = Text;
+    public readonly TextAlign Align = Align;
+    public readonly SKColor? Color = Color;
+    public readonly Style Style = Style;
+
+    public static implicit operator SimpleTextPart(string s) => new (s);
 }
 
-public enum TextHAlign : int
-{
-    Top = 0,
-    Center = 1,
-    Bottom = 2
-}
+internal readonly record struct SimpleBakedBlob(SKTextBlob Blob, SKRect Bounds, TextAlign Align, SKColor? Color = null, Style Style = Style.None);
 
-public class Label : SceneWidget
+public sealed class SimpleLabel : SceneWidget
 {
-    public string Text
-    {
-        get;
-        set
-        {
-            field = value;
-            UpdateText();
-        }
-    } = "";
-
-    private List<BakedTextblob> _blobs = new();
+    private readonly List<SimpleBakedBlob> _bakedBlobs = [];
+    private readonly SKPaint _textPaint = new() { IsAntialias = true };
     private SKFont _font;
-    private readonly SKPaint _textPaint;
-    protected readonly SKPaint BackgroundPaint;
-    private bool _dirtyBlob = true;
+    private SKFontMetrics _metrics;
+    private float _lineHeight;
+    private Vector2 _totalBounds;
 
-    public float TextPadding = 4f;
-
-    private float _textHeight;
-    private float _textWidth;
-    private float _rawTextOffsetY;
-
-    private float _textOffsetX;
-    private float _textOffsetY;
-
-    public static bool OverrideToSimple = false;
-
-    public TextVAlign VertAlign
+    public List<SimpleTextPart> TextParts
     {
         get;
         set
         {
             field = value;
-            RebuildAlign();
+            UpdateBlobs();
         }
     }
 
-    public TextHAlign HoriAlign
+    public void AddPart(SimpleTextPart part)
     {
-        get;
-        set
-        {
-            field = value;
-            RebuildAlign();
-        }
-    }
-
-    private static Action? _updateFields;
-
-    public static float DefaultFontSize = 14;
-
-    public float? FontSize
-    {
-        get;
-        set
-        {
-            field = value;
-            _font?.Size = RealFontSize;
-        }
-    }
-
-    private float RealFontSize => FontSize ?? DefaultFontSize;
-
-    private SKTypeface _typeface;
-
-    public static List<string> DefaultFontChain = ["Default", "Segoe UI", "Arial", "Inter"];
-    public List<string> FontChain;
-    
-    public float LineHeight()
-    {
-        if (_blobs.Count == 0) return RealFontSize * 1.5f;
-        _font.GetFontMetrics(out var metrics);
-        return MathF.Round( metrics.Descent - metrics.Ascent + metrics.Leading);
+        TextParts.Add(part);
+        UpdateBlobs();
     }
     
-    public Label(BaseWidget parent, string text, string? fontFamily = null, float? fontSize = null, SKTypeface? typeface = null, 
-        SKFont? font = null, SKColor? textColor = null, SKColor? backgroundColor = null, 
-        TextVAlign vertAlign = TextVAlign.Left, TextHAlign horiAlign = TextHAlign.Top) : base(parent)
+    public void AddParts(SimpleTextPart[] part)
     {
-        FontChain = new List<string>(DefaultFontChain);
-        if (fontFamily is not null)
-            FontChain.Add(fontFamily);
+        TextParts.AddRange(part);
+        UpdateBlobs();
+    }
 
-        FontSize = fontSize;
-        VertAlign = vertAlign;
-        HoriAlign = horiAlign;
-        
-        Propagate = false;
+    public Vector2 TextPadding
+    {
+        get;
+        set
+        {
+            field = value;
+            InvalidateScene();
+        }
+    } = Vector2.Zero;
+
+    public static SimpleLabel MakeString(SceneWidget parent, string text)
+    {
+        return new SimpleLabel(parent, [new SimpleTextPart(text)]);
+    }
+
+    public SimpleLabel(SceneWidget parent, SimpleTextPart[] textParts) : base(parent)
+    {
         Clickable = false;
         Hoverable = false;
-        
-        _textPaint = new SKPaint {Color = textColor ?? SKColors.White};
-        BackgroundPaint = new SKPaint { Color = backgroundColor ?? SKColors.Gray };
-        FontChain.Reverse();
-        _typeface = typeface ?? FontManager.GetFromFamilyNameFromChain(FontChain);
-        _font = new SKFont(_typeface, RealFontSize)
+        Propagate = false;
+        CurSizeHint = () => _totalBounds + TextPadding * 2;
+
+        _font = CreateFont(ResolvedStyle.FontChain, ResolvedStyle.FontSize);
+        UpdateMetrics();
+
+        OnStyleUpdate += s =>
         {
-            Edging = SKFontEdging.Antialias,
-            Subpixel = true,
-            Hinting = SKFontHinting.Slight,
-            LinearMetrics = true
+            var oldFont = _font;
+            _font = CreateFont(s.FontChain, s.FontSize);
+            oldFont.Dispose();
+            UpdateMetrics();
+            UpdateBlobs();
+            InvalidateScene();
         };
 
-        Text = text;
-        
-        RebuildBlob();
-
-        CurrentSizeHint = LabelSizeHint;
+        TextParts = [.. textParts];
 
         OnDispose += () =>
         {
-            if (_font != WidgetStatic.DebugFont)
-                _font.Dispose();
+            foreach (var t in _bakedBlobs)
+                t.Blob.Dispose();
+            _bakedBlobs.Clear();
+            _font.Dispose();
             _textPaint.Dispose();
-            BackgroundPaint.Dispose();
-            foreach (var blob in _blobs)
-                blob.Blob.Dispose();
         };
-
-        OnActualSet += RebuildAlign;
     }
 
-    public Vector2 LabelSizeHint() => new(_textWidth + TextPadding * 2f, _textHeight + TextPadding * 2f);
-
-    private void UpdateText()
+    private static SKFont CreateFont(string[] fontChain, float fontSize)
     {
-        _dirtyBlob = true;
-        RebuildBlob();
-        RealWindow?.Invalidate();
-        InvalidateScene();
-    }
-    
-    public void SetTextColor(SKColor newColor)
-    {
-        _textPaint.Color = newColor;
-        RealWindow?.Invalidate();
-    }
-    
-    public void SetBackgroundColor(SKColor newColor)
-    {
-        if (!Alive || newColor == BgColor) return;
-        BackgroundPaint.Color = newColor;
-        RealWindow?.Invalidate();
+        var tf = FontManager.GetFromFamilyNameFromChain(fontChain);
+        var font = tf.ToFont(fontSize);
+        font.Hinting = SKFontHinting.Full;
+        font.Edging = SKFontEdging.Antialias;
+        return font;
     }
 
-    public SKColor BgColor
+    private void UpdateMetrics()
     {
-        get => BackgroundPaint.Color;
-        set => BackgroundPaint.Color = value;
+        _font.GetFontMetrics(out _metrics);
+        _lineHeight = _metrics.Descent - _metrics.Ascent;
     }
-    
-    public SKColor TextColor
+
+    private void AddBlobsFromPart(SimpleTextPart part, List<SimpleBakedBlob> blobs)
     {
-        get => _textPaint.Color;
-        set
+        var span = part.Text.AsSpan();
+        foreach (var line in span.Split('\n'))
         {
-            _textPaint.Color = value;
-            RealWindow?.Invalidate();
-        }
-    }
-
-    private void RebuildBlob()
-    {
-        _dirtyBlob = false;
-    
-        foreach (var b in _blobs)
-            b.Blob.Dispose();
-        
-        _blobs.Clear();
-    
-        _font.GetFontMetrics(out var metrics);
-        // Стандартная высота строки: спуск вниз - подъём вверх + межстрочный отступ
-        float lineHeight = metrics.Descent - metrics.Ascent + metrics.Leading;
-        if (lineHeight <= 0f)
-            lineHeight = _font.Size * 1.2f;
-    
-        string[] lines = Text.Split('\n');
-        float maxLineWidth = 0f;
-    
-        foreach (var line in lines)
-        {
-            var blob = SKTextBlob.Create(line, _font);
-            _font.MeasureText(line, out var bounds, _textPaint);
-    
-            if (blob != null)
+            var lineSpan = span[line];
+            var blob = SKTextBlob.Create(lineSpan, _font);
+            if (blob == null)
             {
-                _blobs.Add(new BakedTextblob(blob, bounds));
-                maxLineWidth = Math.Max(maxLineWidth, bounds.Width);
+                // Пустая строка всё равно должна занимать высоту
+                _totalBounds.Y += _lineHeight;
+                continue;
             }
+
+            _font.MeasureText(lineSpan, out var bounds);
+
+            if (bounds.Width > _totalBounds.X)
+                _totalBounds.X = bounds.Width;
+            _totalBounds.Y += _lineHeight;
+
+            blobs.Add(new SimpleBakedBlob(blob, bounds, part.Align, part.Color, part.Style));
         }
-    
-        if (_blobs.Count == 0)
-        {
-            _textWidth = 0f;
-            _textHeight = 0f;
-            return;
-        }
-    
-        _textWidth = maxLineWidth;
-        _textHeight = lineHeight * _blobs.Count;
-        
-        _rawTextOffsetY = -metrics.Ascent;
     }
 
-    private void RebuildAlign()
+    public void UpdateBlobs()
     {
-        _textOffsetX = VertAlign switch
-        {
-            TextVAlign.Left => TextPadding,
-            TextVAlign.Center => ActualWidth / 2 - _textWidth / 2,
-            TextVAlign.Right => ActualWidth - _textWidth,
-            _ => _textOffsetX
-        };
-        
-        _textOffsetY = HoriAlign switch
-        {
-            TextHAlign.Top => TextPadding,
-            TextHAlign.Center => ActualHeight / 2 - _textHeight / 2,
-            TextHAlign.Bottom => ActualHeight - _textHeight,
-            _ => _textOffsetY
-        };
-    }
+        foreach (var t in _bakedBlobs)
+            t.Blob.Dispose();
+        _bakedBlobs.Clear();
+        _totalBounds = Vector2.Zero;
 
-    protected virtual void DrawSelfBackdrop(SKCanvas ctx)
-    {
-        var targetRect = new SKRect(0, 0, ActualWidth, ActualHeight);
-        ctx.DrawRect(targetRect, BackgroundPaint);
+        foreach (var p in TextParts)
+            AddBlobsFromPart(p, _bakedBlobs);
     }
-
-    public static bool DeepDebug = false;
-    private string blobsPosition = "";
 
     protected override void DrawContent(SKCanvas ctx, SKSurface surface)
     {
-        if (_dirtyBlob)
-            RebuildBlob();
-        if (DeepDebug)
-            blobsPosition = $"\nBLOB DEBUG : ";
+        var curY = TextPadding.Y - _metrics.Ascent;
 
-        DrawSelfBackdrop(ctx);
-
-        if (_blobs.Count == 0)
-            return;
-
-        _font.GetFontMetrics(out var metrics);
-        float lineHeight = metrics.Descent - metrics.Ascent + metrics.Leading;
-        if (lineHeight <= 0f)
-            lineHeight = _font.Size * 1.2f;
-
-        if (!OverrideToSimple)
+        foreach (ref readonly var b in CollectionsMarshal.AsSpan(_bakedBlobs))
         {
-            for (int i = 0; i < _blobs.Count; i++)
+            float blockOffsetX = b.Align switch
             {
-                var item = _blobs[i];
-                // Центрируем строку по ширине внутри области с padding
-                //float innerWidth = Math.Max(0f, ActualWidth - TextPadding * 2f);
-                //float lineX = TextPadding + (innerWidth - item.Bounds.Width) * 0.5f - item.Bounds.Left;
-                float baselineY = _rawTextOffsetY + i * lineHeight;
+                _ when (b.Align & TextAlign.Center) != 0 => (_totalBounds.X - b.Bounds.Width) * 0.5f,
+                _ when (b.Align & TextAlign.Right) != 0  => _totalBounds.X - b.Bounds.Width,
+                _ => 0f
+            } + TextPadding.X;
 
-                var x = MathF.Round(_textOffsetX);
-                var y = MathF.Round(baselineY + _textOffsetY);
+            float x = MathF.Round(blockOffsetX);
+            float y = MathF.Round(curY);
 
-                ctx.DrawText(item.Blob, x, y, _textPaint);
+            _textPaint.Color = b.Color ?? ResolvedStyle.Foreground;
+            ctx.DrawText(b.Blob, x, y, _textPaint);
 
-                if (DeepDebug)
-                    blobsPosition += $"\n{i}: {x}x{y}";
-            }
-        }
-        else
-        {
-            var c = 0;
-            foreach (var line in Text.Split("\n"))
+            if (b.Style.HasFlag(ContentWidgets.Style.Underline))
+                ctx.DrawLine(x, y + 1f, x + b.Bounds.Width, y + 1f, _textPaint);
+
+            if (b.Style.HasFlag(ContentWidgets.Style.Strikethrough))
             {
-                float baselineY = _rawTextOffsetY + c * lineHeight;
-
-                var x = MathF.Round(_textOffsetX);
-                var y = MathF.Round(baselineY + _textOffsetY);
-                
-                ctx.DrawText(line, x, y, WidgetStatic.DebugFont, _textPaint);
-                c++;
+                float strikeY = y + _metrics.Ascent * 0.35f;
+                ctx.DrawLine(x, strikeY, x + b.Bounds.Width, strikeY, _textPaint);
             }
-        }
-    }
 
-    public override string? GetDebugString()
-    {
-        if (!Alive) return "Destroyed";
-        return (base.GetDebugString() ?? "") + $"Font: {_font.Typeface.FamilyName}\nFSize: {_font.Size}\nBG: {BgColor}\nFG (Text): {TextColor}" + (DeepDebug ? blobsPosition : "");
+            curY += _lineHeight;
+        }
     }
 }

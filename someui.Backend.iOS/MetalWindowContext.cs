@@ -1,12 +1,7 @@
-using System;
 using CoreAnimation;
-using CoreGraphics;
-using Foundation;
 using Metal;
 using SkiaSharp;
-using UIKit;
 using someui.Drawing;
-using someui.Widget;
 
 namespace someui.Backend.iOS;
 

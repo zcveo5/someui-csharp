@@ -5,13 +5,12 @@ namespace someui.Widgets;
 
 public class HeaderWidget : SceneWidget
 {
-    public HeaderWidget(Window window) : base(window.HeaderWidget, window)
+    public HeaderWidget(Window window) : base(window.HeaderWidget)
     {
         ChildDirection = Direction.Row;
         var buttonsPlaceholder = new SceneWidget(this)
         {
-            CurrentSizeHint = () =>
-                new Vector2(window.Backend.SystemButtonsSize.Right, window.Backend.SystemButtonsSize.Bottom)
+            CurSizeHint = () => new Vector2(window.Backend.SystemButtonsSize.Right, window.Backend.SystemButtonsSize.Bottom)
         };
         buttonsPlaceholder.Place(PlacementConfig.Auto);
         
@@ -23,7 +22,7 @@ public class HeaderWidget : SceneWidget
             buttons.ChildDirection = Direction.Row;
             buttons.Place(PlacementConfig.Auto);
             buttons.PlacementConfig.HoriAnchor = HoriAnchor.Right;
-            buttons.CreateButton("close", window.Close);
+            //buttons.CreateButton("close", window.Close);
         }
     }
 }
