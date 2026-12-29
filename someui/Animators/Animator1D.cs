@@ -1,4 +1,4 @@
-using someui.Widget;
+using someui.Widgets;
 
 namespace someui.Animators;
 

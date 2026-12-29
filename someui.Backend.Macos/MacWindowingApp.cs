@@ -9,6 +9,7 @@ namespace someui.Backend.Macos;
 public sealed class MacWindowingApp : IWindowingApp
 {
     public bool IsMobile => false;
+    
     private readonly List<MacWindowBackend> _windows = new();
     private MacAppDelegate? _appDelegate;
     private NSTimer? _wakeupTimer;

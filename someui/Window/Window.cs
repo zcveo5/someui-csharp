@@ -6,6 +6,14 @@ using someui.Widgets;
 
 namespace someui;
 
+internal enum RenderCommandKind : byte
+{
+    Begin, // Save, Translate, Scale, DrawPresent, Clip, DrawContent
+    End,   // DrawPost (оверлей/риппл поверх детей), Restore
+}
+
+internal readonly record struct RenderCommand(BaseWidget Widget, RenderCommandKind Kind);
+
 public class Window : IDisposable
 {
     public readonly IWindowingApp App;
@@ -18,6 +26,10 @@ public class Window : IDisposable
     public event Action<ClickEvent>? OnClick;
     public event Action<bool>? OnFocusChanged;
     public event Action? OnDispose;
+    /// <summary>
+    /// Zoom (Two fingers zoom) only on mobile backends
+    /// </summary>
+    public event Action<Vector2, float>? OnZoom;
 
     private Action<float>? RealAnimationFrame
     {
@@ -38,10 +50,11 @@ public class Window : IDisposable
     private bool _flatDirty = false;
     private bool _sceneDirty = false;
 
+    public bool Debug;
+    
     private readonly SceneWidget _root;
     public SceneWidget Body;
     public readonly SceneWidget HeaderWidget;
-    public ContextMenu? ContextMenu = null;
 
     public Vector2 Mouse { get; private set; } = Vector2.Zero;
 
@@ -74,21 +87,27 @@ public class Window : IDisposable
         Backend.OnKeyboard += (e) => OnKeyboard?.Invoke(e);
         Backend.OnClick += (e) => OnClick?.Invoke(e);
         Backend.OnFocusChanged += (state) => OnFocusChanged?.Invoke(state);
-        Backend.OnSafeInsetsChange += r => _root?.ContentInset = r;
         Backend.OnAnimationFrame += (dt) => RealAnimationFrame?.Invoke(dt);
+        Backend.OnZoom += (vec, scale) => OnZoom?.Invoke(vec, scale);
         
         Backend.OnRedraw += Draw;
+
+        OnZoom += DispatchZoom;
 
         OnMouseMove += vec => Mouse = vec;
         OnMouseMove += DispatchHover;
         OnClick += DispatchClick;
         OnScroll += DispatchScroll;
         
-        _root = options.RootWidget ?? new SceneWidget(null, this);
-        _root.Propagate = false;
-        _root.CurrentSizeHint = () => Size;
-        _root.Gap = 0;
-        _root.ContentInset = Backend.SafeInsets;
+        _root = new SceneWidget(this)
+        {
+            Propagate = false,
+            Gap = 0,
+            CurSizeHint = () => Size,
+            ContentInset = Backend.SafeInsets
+        };
+        
+        Backend.OnSafeInsetsChange += r => _root.ContentInset = r;
 
         HeaderWidget = new SceneWidget(_root)
         {
@@ -110,9 +129,6 @@ public class Window : IDisposable
             _root.InvalidateScene();
             InvalidateScene();
         };
-
-        if (options.ContextMenu)
-            ContextMenu = new ContextMenu(this);
     }
 
     public void AddBehaviour(WindowBehavior behavior)
@@ -142,6 +158,12 @@ public class Window : IDisposable
     {
         get => Backend.IsFocused;
         set => Backend.IsFocused = value;
+    }
+    
+    public string Title
+    {
+        get => Backend.Title;
+        set => Backend.Title = value;
     }
     
     public Header HeaderMode
@@ -176,18 +198,19 @@ public class Window : IDisposable
         _postedInvalidated = true;
         App.Post(() =>
         {
-            if (_flatDirty)
-            {
-                _flatDirty = false;
-                RebuildFlat();
-            }
+            _postedInvalidated = false;
+
             if (_sceneDirty)
             {
                 _sceneDirty = false;
                 _root.RebuildScene();
             }
+            if (_flatDirty)
+            {
+                _flatDirty = false;
+                RebuildFlat();
+            }
             Invalidate();
-            _postedInvalidated = false; 
         });
     }
 
@@ -198,38 +221,69 @@ public class Window : IDisposable
         PostInvalidated();
     }
 
+    private DateTime _lastRedraw = DateTime.UtcNow;
+    private List<double> _fpsAverage = [];
+    private SKFont _font = new (SKTypeface.Default);
+    private SKPaint _paint = new SKPaint { Color = SKColors.White };
+
     private void Draw(SKSurface surface)
     {
+        var now = DateTime.Now;
         var canvas = surface.Canvas;
         canvas.Clear(Background);
         
-        foreach (var widget in _flatWidgets)
+        foreach (var cmd in _renderCommands)
         {
-            widget.Draw(canvas, surface);
+            if (!cmd.Widget.Alive) continue;
+            if (cmd.Kind == RenderCommandKind.Begin)
+                cmd.Widget.BeginDraw(canvas, surface);
+            else
+                cmd.Widget.EndDraw(canvas, surface);
         }
+        
+        if (Debug)
+        {
+            var dt = (now - _lastRedraw).TotalSeconds;
+        
+            _fpsAverage.Add(1 / dt);
+
+            if (_fpsAverage.Count > 15)
+                _fpsAverage.RemoveAt(0);
+            
+            canvas.DrawText($"Delta: {dt:F4} | Fps {(_fpsAverage.Sum() / 15):F2}", 10 + Backend.SafeInsets.Left,
+                10 + Backend.SafeInsets.Top, _font, _paint);
+        }
+        _lastRedraw = now;
     }
 
     private void RebuildFlat()
     {
-        var nextList = new List<BaseWidget> { _root };
-        CollectRecursive(_root, nextList);
-        nextList.Sort((a, b) => a.ZIndex.CompareTo(b.ZIndex));
-        
-        _flatWidgets = nextList;
-        
-        return;
-        
-        static void CollectRecursive(BaseWidget parent, List<BaseWidget> list)
+        _flatWidgets.Clear();
+        _flatWidgets.Add(_root);
+        _renderCommands.Clear();
+        CollectRenderCommands(_root);
+    }
+    
+    private readonly List<RenderCommand> _renderCommands = [];
+    
+    private void CollectRenderCommands(BaseWidget wdg)
+    {
+        if (!wdg.Alive || !wdg.Enabled) return;
+
+        _renderCommands.Add(new RenderCommand(wdg, RenderCommandKind.Begin));
+
+        var children = wdg.Children;
+        if (children.Count > 1)
         {
-            foreach (var child in parent.Children.Where(child => child is { Enabled: true, Alive: true }))
-            {
-                list.Add(child);
-                if (child.Children.Count > 0)
-                {
-                    CollectRecursive(child, list);
-                }
-            }
+            children.Sort((a, b) => a.ZIndex.CompareTo(b.ZIndex));
         }
+
+        for (var i = 0; i < children.Count; i++)
+        {
+            CollectRenderCommands(children[i]);
+        }
+
+        _renderCommands.Add(new RenderCommand(wdg, RenderCommandKind.End));
     }
 
     public void Dispose()
@@ -242,67 +296,123 @@ public class Window : IDisposable
     public void Close() => Backend.Close();
 
     #region Dispatchers
+
+    private BaseWidget? _hoveredWidget;
+    private BaseWidget? _pressedWidget;
     
-
-    private void DispatchHover(Vector2 cursor)
+    private BaseWidget? FindHit(Vector2 pos, Func<BaseWidget, bool> predicate)
     {
-        var fired = false;
-
-        for (var i = _flatWidgets.Count - 1; i >= 0; i--)
+        for (var i = _renderCommands.Count - 1; i >= 0; i--)
         {
-            var wdg = _flatWidgets[i];
-            if (!wdg.Clickable || !wdg.Alive || !wdg.Enabled)
+            var cmd = _renderCommands[i];
+            if (cmd.Kind != RenderCommandKind.Begin) continue;
+
+            var wdg = cmd.Widget;
+            if (!wdg.Alive || !wdg.Enabled || !predicate(wdg))
                 continue;
 
-            var isHit = !fired && wdg.Hittest(cursor);
+            if (wdg.Hittest(pos))
+                return wdg;
+        }
 
-            if (isHit)
+        return null;
+    }
+    
+    private void DispatchZoom(Vector2 center, float scaleDelta)
+    {
+        var hit = FindHit(center, w => w.NeedZoomEvent);
+        hit?.OnZoom?.Invoke(center, scaleDelta);
+    }
+    
+    private void DispatchHover(Vector2 cursor)
+    {
+        BaseWidget? hit = null;
+    
+        for (var i = _renderCommands.Count - 1; i >= 0; i--)
+        {
+            var cmd = _renderCommands[i];
+            if (cmd.Kind != RenderCommandKind.Begin) continue;
+    
+            var wdg = cmd.Widget;
+            if (!wdg.Hoverable || !wdg.Alive || !wdg.Enabled)
+                continue;
+    
+            if (wdg.Hittest(cursor))
             {
-                if (!wdg.HoveredNow)
-                {
-                    wdg.OnHoverEnter?.Invoke(cursor.X, cursor.Y);
-                }
-
-                wdg.OnHover?.Invoke(cursor.X, cursor.Y);
-                fired = true;
-            }
-            else if (wdg.HoveredNow)
-            {
-                wdg.OnHoverExit?.Invoke(cursor.X, cursor.Y);
+                hit = wdg;
+                break;
             }
         }
+    
+        if (_hoveredWidget != hit)
+        {
+            if (_hoveredWidget != null)
+            {
+                _hoveredWidget.HoveredNow = false;
+                _hoveredWidget.OnHoverExit?.Invoke(cursor.X, cursor.Y);
+            }
+    
+            _hoveredWidget = hit;
+    
+            if (_hoveredWidget != null)
+            {
+                _hoveredWidget.HoveredNow = true;
+                _hoveredWidget.OnHoverEnter?.Invoke(cursor.X, cursor.Y);
+            }
+        }
+    
+        _hoveredWidget?.OnHover?.Invoke(cursor.X, cursor.Y);
     }
-
+    
+    
     private void DispatchClick(ClickEvent e)
     {
-        for (var i = _flatWidgets.Count - 1; i >= 0; i--)
+        // Если отпускают кнопку — гарантированно отдаём событие тому, кого нажали
+        if (!e.IsPress && e.Button == MouseButton.Left && _pressedWidget != null)
         {
-            var wdg = _flatWidgets[i];
-            if (!wdg.Clickable || !wdg.Alive || !wdg.Enabled | !wdg.Clickable)
+            var target = _pressedWidget;
+            _pressedWidget = null;
+            if (target.Alive && target.Enabled)
+                target.OnClick?.Invoke(e);
+            return;
+        }
+    
+        for (var i = _renderCommands.Count - 1; i >= 0; i--)
+        {
+            var cmd = _renderCommands[i];
+            if (cmd.Kind != RenderCommandKind.Begin) continue;
+    
+            var wdg = cmd.Widget;
+            if (!wdg.Clickable || !wdg.Alive || !wdg.Enabled)
                 continue;
             if (!wdg.Hittest(e.Position))
                 continue;
-
+    
+            if (e.IsPress && e.Button == MouseButton.Left)
+                _pressedWidget = wdg;
+    
             wdg.OnClick?.Invoke(e);
-            break; // Stop after hitting the topmost widget
-        }
-    }
-
-    private void DispatchScroll(Vector2 delta)
-    {
-        for (var i = _flatWidgets.Count - 1; i >= 0; i--)
-        {
-            var wdg = _flatWidgets[i];
-            if (!wdg.Clickable || !wdg.Alive || !wdg.Enabled | !wdg.Scrollable)  
-                continue;
-            if (!wdg.Hittest(Mouse))
-                continue;
-
-            wdg.OnScroll?.Invoke(delta.X, delta.Y);
-            break; // Stop after hitting the topmost widget
+            break;
         }
     }
     
+    private void DispatchScroll(Vector2 delta)
+    {
+        for (var i = _renderCommands.Count - 1; i >= 0; i--)
+        {
+            var cmd = _renderCommands[i];
+            if (cmd.Kind != RenderCommandKind.Begin) continue;
+    
+            var wdg = cmd.Widget;
+            if (!wdg.NeedScrollEvent || !wdg.Alive || !wdg.Enabled)
+                continue;
+            if (!wdg.Hittest(Mouse))
+                continue;
+    
+            wdg.OnScroll?.Invoke(delta.X, delta.Y);
+            break;
+        }
+    }
 
     #endregion
 }

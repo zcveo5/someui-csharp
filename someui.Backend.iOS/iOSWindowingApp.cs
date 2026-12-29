@@ -9,6 +9,7 @@ namespace someui.Backend.iOS;
 public sealed class IosWindowingApp : IWindowingApp
 {
     public bool IsMobile => true;
+    
     internal static IosWindowingApp? Current { get; private set; }
 
     private Action? _onReady;

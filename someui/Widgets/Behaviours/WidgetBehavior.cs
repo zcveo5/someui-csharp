@@ -1,6 +1,4 @@
-using someui.Widget;
-
-namespace someui;
+namespace someui.Widgets.Behaviours;
 
 public abstract class WidgetBehavior
 {

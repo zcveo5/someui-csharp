@@ -1,17 +1,18 @@
-﻿using System.Drawing;
+using System.Drawing;
 using System.Numerics;
-using someui.Widget;
+using System.Runtime.InteropServices;
+using someui.Widgets;
 
-namespace someui;
+namespace someui.Widgets;
 
 public enum PlacementType
 {
     Fixed = 0,
     Auto = 1,
     Relative = 2,
-    FromRequired = 3,
     Disabled = 4,
     Fill = 5,
+    SyncToOpposite = 6
 }
 
 public struct PlacementValue(PlacementType type, float value = 0, float offset = 0)
@@ -107,36 +108,8 @@ public enum Direction
     Column = 0,
     Row = 1
 }
-
-public struct Thickness(float left = 0, float top = 0, float right = 0, float bottom = 0)
-{
-    public float Left = left;
-    public float Top = top;
-    public float Right = right;
-    public float Bottom = bottom;
-
-    public readonly float Horizontal => Left + Right;
-    public readonly float Vertical => Top + Bottom;
-
-    public static Thickness Zero => new(0, 0, 0, 0);
-    public static Thickness All(float value) => new(value, value, value, value);
-    public static Thickness Symmetric(float horizontal, float vertical) =>
-        new(horizontal, vertical, horizontal, vertical);
-
-    public static Thickness operator +(Thickness a, Thickness b) =>
-        new(a.Left + b.Left, a.Top + b.Top, a.Right + b.Right, a.Bottom + b.Bottom);
-
-    public static implicit operator Thickness(RectangleF r) => new(r.Left, r.Top, r.Right, r.Bottom);
-
-    public override string ToString()
-    {
-        return $"{GetType()}({Left}, {Top}, {Right}, {Bottom})";
-    }
-}
-
-public record RebuildEvent(bool IsSelfRebuild, bool IsSubtreeRebuild);
   
-public class SceneWidget : BaseWidget, IDebuggable
+public class SceneWidget : BaseWidget
 {
     public int SceneOrder
     {
@@ -148,7 +121,7 @@ public class SceneWidget : BaseWidget, IDebuggable
         }
     } = 0;
 
-    public int LastSceneOrder
+    private int LastSceneOrder
     {
         get
         {
@@ -157,15 +130,17 @@ public class SceneWidget : BaseWidget, IDebuggable
         }
     }
 
-    public SceneWidget(BaseWidget? parent, Window? realWindow = null) : base(parent, realWindow)
+    public SceneWidget(Window window) : base(window) {}
+
+    public SceneWidget(BaseWidget parent) : base(parent)
     {
-        OnResize += InvalidateScene;
-        OnRepos += InvalidateScene;
         OnDispose += InvalidateScene;
         InvalidateScene();
 
         if (parent is SceneWidget widget)
             SceneOrder = widget.LastSceneOrder;
+        
+        Propagate = true;
     }
 
     public PlacementConfig PlacementConfig = PlacementConfig.Relative(0f, 0f, 0f, 0f);
@@ -174,7 +149,18 @@ public class SceneWidget : BaseWidget, IDebuggable
     public Thickness ContentInset { get; set => Set(ref field, value); } = Thickness.Zero;
     public Thickness Padding      { get; set => Set(ref field, value); } = Thickness.Zero;
     public float Gap              { get; set => Set(ref field, value); } = 0;
-    public bool Propagate { get; set => Set(ref field, value); } = true;
+    public bool Propagate { get;
+        set
+        {
+            Set(ref field, value);
+            CurSizeHint = Propagate switch
+            {
+                true when CurSizeHint == null => FromChildSizeHint,
+                false => null,
+                _ => CurSizeHint
+            };
+        }
+    }
     
     public Thickness TotalInset => Padding + ContentInset;
     
@@ -184,9 +170,47 @@ public class SceneWidget : BaseWidget, IDebuggable
         target = value;
         InvalidateScene();
     }
+    
+    private readonly List<SceneWidget> _sceneChildren = [];
 
-    private IEnumerable<SceneWidget> SceneChildren
-        => Children.Cast<SceneWidget>();
+    private bool _dirtySceneChildren;
+
+    private ReadOnlySpan<SceneWidget> GetSceneChildren()
+    {
+        if (!_dirtySceneChildren) return CollectionsMarshal.AsSpan(_sceneChildren);
+        _sceneChildren.Clear();
+
+        for (int i = 0; i < Children.Count; i++)
+        {
+            if (Children[i] is SceneWidget sw)
+                _sceneChildren.Add(sw);
+        }
+        
+        _sceneChildren.Sort(static (a, b) => a.SceneOrder.CompareTo(b.SceneOrder));
+
+        _dirtySceneChildren = false;
+
+        return CollectionsMarshal.AsSpan(_sceneChildren);
+    }
+    
+    private void InvalidateSceneChildren()
+    {
+        if (_dirtySceneChildren) return;
+        _dirtySceneChildren = true;
+       InvalidateScene();
+    }
+
+    public override void AddChild(BaseWidget widget)
+    {
+        base.AddChild(widget);
+        InvalidateSceneChildren();
+    }
+
+    public override void RemoveChild(BaseWidget widget)
+    {
+        base.RemoveChild(widget);
+        InvalidateSceneChildren();
+    }
 
     public void Place(PlacementConfig? config = null)
     {
@@ -195,12 +219,11 @@ public class SceneWidget : BaseWidget, IDebuggable
         InvalidateScene();
     }
 
-    protected override bool CanAddChild(BaseWidget child)
-        => child is SceneWidget;
+    protected override bool CanAddChild(BaseWidget child) => child is SceneWidget;
 
     private string _lastResolve = "";
 
-    public virtual (float?, float?, float, float, float) ResolvePlace(SceneWidget child, float auto)
+    private (float?, float?, float, float, float) ResolvePlace(SceneWidget child, float auto)
     {
         var inset = TotalInset;
         var availableWidth = Math.Max(0, AvailableWidth - inset.Horizontal);
@@ -211,26 +234,6 @@ public class SceneWidget : BaseWidget, IDebuggable
         float? y = null;
         float width;
         float height;
-    
-        switch (placement.Width.Type)
-        {
-            case PlacementType.Fixed:
-                width = placement.Width.Value;
-                break;
-            case PlacementType.Relative:
-                width = availableWidth * placement.Width.Value;
-                break;
-            case PlacementType.Fill:
-                width = (ChildDirection == Direction.Row
-                    ? Math.Max(0, availableWidth - auto)
-                    : availableWidth) * placement.Width.Value;
-                break;
-            case PlacementType.Auto:
-            default:
-                width = child.HintWidth;
-                break;
-        }
-        width += placement.Width.Offset;
     
         switch (placement.Height.Type)
         {
@@ -251,6 +254,30 @@ public class SceneWidget : BaseWidget, IDebuggable
                 break;
         }
         height += placement.Height.Offset;
+        
+        switch (placement.Width.Type)
+        {
+            case PlacementType.Fixed:
+                width = placement.Width.Value;
+                break;
+            case PlacementType.Relative:
+                width = availableWidth * placement.Width.Value;
+                break;
+            case PlacementType.Fill:
+                width = (ChildDirection == Direction.Row
+                    ? Math.Max(0, availableWidth - auto)
+                    : availableWidth) * placement.Width.Value;
+                break;
+            case PlacementType.SyncToOpposite:
+                width = height;
+                break;
+            case PlacementType.Auto:
+            default:
+                width = child.HintWidth;
+                break;
+        }
+        
+        width += placement.Width.Offset;
     
         switch (placement.X.Type)
         {
@@ -259,9 +286,6 @@ public class SceneWidget : BaseWidget, IDebuggable
                 break;
             case PlacementType.Relative:
                 x = availableWidth * placement.X.Value;
-                break;
-            case PlacementType.FromRequired:
-                x = child.RequiredX;
                 break;
             case PlacementType.Disabled:
                 x = null;
@@ -298,9 +322,6 @@ public class SceneWidget : BaseWidget, IDebuggable
             case PlacementType.Relative:
                 y = availableHeight * placement.Y.Value;
                 break;
-            case PlacementType.FromRequired:
-                y = child.RequiredY;
-                break;
             case PlacementType.Disabled:
                 y = null;
                 break;
@@ -308,8 +329,7 @@ public class SceneWidget : BaseWidget, IDebuggable
             {
                 y = 0;
                 if (ChildDirection == Direction.Column)
-                {
-                    if (Parent?.Parent == null) Console.WriteLine($"{this} Root arrange A {auto} Y {y} H {height}");
+                { 
                     y += auto;
                     auto += height + Gap;
                 }
@@ -347,8 +367,11 @@ public class SceneWidget : BaseWidget, IDebuggable
             auto
         );
     }
+
+    private Vector2 _measureResult;
+    private Vector2 FromChildSizeHint() => _measureResult;
     
-    public virtual void Measure()
+    private void Measure()
     {
         if (!Propagate)
             return;
@@ -357,21 +380,20 @@ public class SceneWidget : BaseWidget, IDebuggable
 
         if (Children.Count == 0)
         {
-            RequiredWidth = inset.Horizontal;
-            RequiredHeight = inset.Vertical;
+            _measureResult = new Vector2(inset.Horizontal,inset.Vertical);
             return;
         }
 
         float contentWidth = 0;
         float contentHeight = 0;
-        int enabledCount = 0;
+        var enabledCount = 0;
 
-        foreach (var child in SceneChildren)
+        foreach (var child in GetSceneChildren())
         {
             if (!child.RealEnabled()) continue;
 
             child.Measure();
-            var hint = child.CurrentSizeHint();
+            var hint = child.SizeHint;
 
             if (ChildDirection == Direction.Column)
             {
@@ -394,14 +416,12 @@ public class SceneWidget : BaseWidget, IDebuggable
                 contentWidth -= Gap;
         }
 
-        RequiredWidth = contentWidth + inset.Horizontal;
-        RequiredHeight = contentHeight + inset.Vertical;
+        _measureResult = new Vector2(contentWidth + inset.Horizontal, contentHeight + inset.Vertical);
     }
-
-    public event Action<RebuildEvent>? OnSceneRebuild;
+    
     private bool _dirtySelf = true;
     private bool _dirtySubtree = true;
-    private bool _isRebuilding = false;
+    private bool _isRebuilding;
     
     public void InvalidateScene()
     {
@@ -432,8 +452,6 @@ public class SceneWidget : BaseWidget, IDebuggable
         _isRebuilding = true;
         try
         {
-            OnSceneRebuild?.Invoke(new RebuildEvent(_dirtySelf, _dirtySubtree));
-            
             _dirtySelf = false;
             _dirtySubtree = false;
     
@@ -448,14 +466,11 @@ public class SceneWidget : BaseWidget, IDebuggable
             }
             else if (Parent == null)
             {
-                Console.WriteLine($"{this} ROOT SIZESET: {HintWidth} {HintHeight}");
                 SetActualSizes(0, 0, HintWidth, HintHeight);
             }
-            
-            if (level == 0) Console.WriteLine("==== Rebuild ====");
     
             float auto = 0;
-            foreach (var child in SceneChildren.OrderBy(wdg => wdg.SceneOrder))
+            foreach (var child in GetSceneChildren())
             {
                 bool childHasDirtySubtree = child._dirtySelf || child._dirtySubtree;
                 
@@ -474,8 +489,6 @@ public class SceneWidget : BaseWidget, IDebuggable
                 
                 child.SetActualSizes(MathF.Round(targetX), MathF.Round(targetY), MathF.Round(nw), MathF.Round(nh));
                 
-                //Console.WriteLine($"{new string(' ', level * 4)} {child}: {auto} {targetY} {nh} {ChildDirection}"); 
-                
                 bool passDirtyDown = geometryChanged || selfNeedsRebuild;
     
                 if (childHasDirtySubtree || passDirtyDown)
@@ -489,16 +502,5 @@ public class SceneWidget : BaseWidget, IDebuggable
     
         if (level == 0)
             RealWindow?.Invalidate();
-    }
-
-    public override string? GetDebugString()
-    {
-        return base.GetDebugString() ?? "" + $"Scene ord: {SceneOrder}\nAlignV: {PlacementConfig.VertAnchor}\nAlignH: {PlacementConfig.HoriAnchor}\n";
-    }
-
-    public void CreateUi(SceneWidget parent)
-    {
-        parent.CreateLabel("Resolve log\n" + _lastResolve);
-        parent.CreateButton("Force rebuild", InvalidateScene);
     }
 }

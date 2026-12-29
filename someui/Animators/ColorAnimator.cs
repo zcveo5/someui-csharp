@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Numerics;
 using SkiaSharp;
-using someui.Widget;
+using someui.Widgets;
 
 namespace someui.Animators;
 

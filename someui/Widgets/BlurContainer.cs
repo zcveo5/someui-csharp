@@ -1,20 +1,25 @@
 using SkiaSharp;
 
-namespace someui.Widget.Widgets;
+namespace someui.Widgets;
 
-public class BlurContainer(SceneWidget parent, SKColor color, float sigma) : Container(parent, color)
+public class BlurContainer : Container
 {
-    private readonly int _padding = (int)(sigma * 3);
-    private readonly SKPaint _blurPaint = new()
-    {
-        ImageFilter = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp)
-    };
+    private readonly int _padding;
+    private readonly SKPaint _blurPaint;
 
-    public override void Dispose()
+    public BlurContainer(SceneWidget parent, SKColor color, float sigma) : base(parent, color)
     {
-        base.Dispose();
-        _blurPaint.ImageFilter.Dispose();
-        _blurPaint.Dispose();
+        _padding = (int)(sigma * 3);
+        _blurPaint = new SKPaint
+        {
+            ImageFilter = SKImageFilter.CreateBlur(sigma, sigma, SKShaderTileMode.Clamp)
+        };
+
+        OnDispose += () =>
+        {
+            _blurPaint.ImageFilter?.Dispose();
+            _blurPaint.Dispose();
+        };
     }
 
     protected override void DrawContent(SKCanvas ctx, SKSurface surface)
@@ -40,7 +45,7 @@ public class BlurContainer(SceneWidget parent, SKColor color, float sigma) : Con
         }
 
         ctx.Restore();
-        
+
         base.DrawContent(ctx, surface);
     }
 }

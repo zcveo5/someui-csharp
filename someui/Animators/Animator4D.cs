@@ -1,7 +1,7 @@
 using System;
 using System.Drawing;
 using System.Numerics;
-using someui.Widget;
+using someui.Widgets;
 
 namespace someui.Animators;
 

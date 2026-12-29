@@ -80,6 +80,7 @@ public abstract class WindowBackend : IDisposable
     public Action<Vector2>? OnScroll;
     public Action<KeyboardEvent>? OnKeyboard;
     public Action<ClickEvent>? OnClick;
+    public Action<Vector2, float>? OnZoom;
 
     public Action<SKSurface>? OnRedraw;
     public Action? OnClose;

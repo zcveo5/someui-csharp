@@ -1,7 +1,6 @@
 using System.Numerics;
-using someui.Widget;
 
-namespace someui;
+namespace someui.Widgets.Behaviours;
 
 public enum DragMode : int
 {
@@ -22,26 +21,32 @@ public class DragBehaviour : WidgetBehavior
         float startX = 0, startY = 0; // в глобальных координатах
         var dragging = false;
         
-        widget.OnLeftButtonPress += (x, y) =>
+        widget.OnClick += e =>
         {
+            var x = e.Position.X;
+            var y = e.Position.Y;
+            
             startX = x;
             startY = y;
             widget.RealWindow?.OnMouseMove += ProcessHover; 
             //Console.WriteLine($"Drag start? {startX} {startY}");
         };
 
-        widget.OnLeftButtonRelease += ProcessRelease;
+        widget.OnClick += ProcessRelease;
 
         widget.RealWindow?.OnClick += e =>
         {
             if (e is { Button: 0, IsPress: false })
-                ProcessRelease(e.Position.X, e.Position.Y);
+                ProcessRelease(e);
         };
         
         return;
 
-        void ProcessRelease(float x, float y)
+        void ProcessRelease(ClickEvent e)
         {
+            var x = e.Position.X;
+            var y = e.Position.Y;
+            
             // Всегда отписываемся от глобального движения, даже если драг не начался
             widget.RealWindow?.OnMouseMove -= ProcessHover;
 
@@ -58,7 +63,7 @@ public class DragBehaviour : WidgetBehavior
             if (!widget.HeldNow)
             {
                 //Console.WriteLine("Release hover not held now");
-                ProcessRelease(x, y);
+                ProcessRelease(new ClickEvent(vec, MouseButton.Left, false));
                 return;
             }
 

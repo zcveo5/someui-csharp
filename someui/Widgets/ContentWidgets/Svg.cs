@@ -2,9 +2,9 @@ using System.Numerics;
 using SkiaSharp;
 using Svg.Skia;
 
-namespace someui.Widgets;
+namespace someui.Widgets.ContentWidgets;
 
-public class Svg : SceneWidget
+public class SvgWidget : SceneWidget
 {
     private readonly SKSvg _svg;
     private SKPaint? _paint;
@@ -36,7 +36,7 @@ public class Svg : SceneWidget
         }
     }
 
-    public Svg(SceneWidget parent, string? filePath = null, string? svg = null) : base(parent)
+    public SvgWidget(SceneWidget parent, string? filePath = null, string? svg = null) : base(parent)
     {
         _svg = new SKSvg();
         if (!string.IsNullOrEmpty(filePath))
@@ -49,6 +49,8 @@ public class Svg : SceneWidget
             _paint?.Dispose();
             _svg.Dispose();
         };
+
+        CurSizeHint = SvgSizeHint;
     }
 
     public void Load(string filePath)

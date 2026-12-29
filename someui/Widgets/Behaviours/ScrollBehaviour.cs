@@ -1,8 +1,10 @@
 ﻿using System.Numerics;
 using someui.Animators;
 using someui.Widget;
+using someui.Widgets;
+using someui.Widgets.Behaviours;
 
-namespace someui;
+namespace someui.Widgets.Behaviours;
 
 public class ScrollBehaviour : WidgetBehavior
 {
@@ -20,8 +22,8 @@ public class ScrollBehaviour : WidgetBehavior
     {
         if (_widget == null) return new Vector2(x, y);
 
-        var contentW = _widget.RequiredWidth;
-        var contentH = _widget.RequiredHeight;
+        var contentW = _widget.HintWidth;
+        var contentH = _widget.HintHeight;
 
         var maxX = Math.Min(0f, _widget.ActualWidth - contentW);
         var maxY = Math.Min(0f, _widget.ActualHeight - contentH);
